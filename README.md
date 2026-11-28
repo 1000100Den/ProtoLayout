@@ -1,7 +1,7 @@
 # ProtoLayout v1 — 検証手順書
 
 AIと共同でVRChatワールドの初期プロトタイピングを行うための、仮アセット配置ツール。
-v1第1弾（2026-11-28）：変数＋式と相対配置 rel= を追加。仕様は `docs/v1-spec.md`。
+v1第1弾（2026-11-28）：変数＋式と相対配置 rel= を追加。v1第2弾：グリッド一括配置 grid を追加。仕様は `docs/v1-spec.md`。
 定義ファイル（平文テキスト）を書くと、Cube等のプリミティブやPrefabがシーンに配置される。
 設計書：`workspace/research_notes/vrchat-world-scenery-placement-20261128-0743/prototype-design.md`
 
@@ -42,6 +42,9 @@ v1第1弾（2026-11-28）：変数＋式と相対配置 rel= を追加。仕様�
    - これは同じ部屋を変数＋relだけで書き直した定義で、Reportは proto-room.txt の場合と**完全一致**するのが期待値。
    - ルート名は `__Proto_proto-room-vars` になり、GENERATED行のファイル名も変わるが、それ以外（内訳・Total・renderers・materials・Overall bounds・Warningsなし）は同一。
 3. コンパイルエラーが出た場合は、その全文（ログの該当部分）を報告する。
+4. （v1第2弾・グリッド）Definition欄を `Assets/ProtoLayout/Definitions/proto-grid.txt` に差し替えて Generate する。
+   - 期待値：cube 7件、human 1件、Total objects 8件、renderers 9、distinct materials 3、Overall bounds W 12.00 × H 3.00 × D 6.00・中心 (4.00, 1.50, 1.50)、Warningsなし。
+   - 柱が x=0,4,8 × z=0,3 の6点に立っていれば配置も一致。
 
 ## 期待値（サンプル定義 proto-room.txt の場合）
 

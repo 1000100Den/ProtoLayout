@@ -1,0 +1,12 @@
+# proto-grid.txt - grid sample for ProtoLayout v1 (grid bulk placement)
+# Units: metres, Y-up. at= is the FOOT-CENTER. With rel=<id>, at= is an offset from that object.
+# Expected report:
+#   cube 7 / human 1, Total objects 8, renderers 9, distinct materials 3
+#   Overall bounds W 12.00 x H 3.00 x D 6.00, center (4.00, 1.50, 1.50), no Warnings
+# Pillars stand at x = 0, 4, 8 and z = 0, 3 (6 points, via one grid line).
+
+cube  floor  at=4,0,1.5                 size=12,0.1,6    mat=floor
+cube  pillar rel=floor at=-4,0,-1.5     size=0.4,3,0.4   mat=wall
+grid  pillar stepX=4,0,0 nx=3 stepZ=0,0,3 nz=2
+human guest  at=4,0,1.5                 h=1.7 rotY=90
+note  text="Grid sample: one pillar definition plus one grid line makes six pillars."

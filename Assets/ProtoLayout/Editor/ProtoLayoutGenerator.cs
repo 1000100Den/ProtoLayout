@@ -16,6 +16,7 @@ namespace ProtoLayout.Editor
     ///   sphere &lt;id&gt; at=x,y,z r=radius [mat=name]
     ///   prefab &lt;id&gt; path=Assets/.../X.prefab at=x,y,z [rotY=deg] [scale=s]
     ///   array  &lt;srcId&gt; step=x,y,z n=count        (additional copies: srcId_2 .. srcId_(n+1))
+    ///   grid   &lt;srcId&gt; stepX=x,y,z nx=cols stepZ=x,y,z nz=rows  (copies: srcId_g&lt;col&gt;_&lt;row&gt;, 1-based; cell 1_1 is the source itself)
     ///   human  &lt;id&gt; at=x,y,z [h=height] [rotY=deg]
     ///   spawn  &lt;id&gt; at=x,y,z [rotY=deg]
     ///   note   text="free text"
@@ -416,7 +417,7 @@ namespace ProtoLayout.Editor
 
         // ---------- validation ----------
 
-        private static readonly string[] KnownTypes = { "cube", "cyl", "sphere", "prefab", "array", "human", "spawn", "note" };
+        private static readonly string[] KnownTypes = { "cube", "cyl", "sphere", "prefab", "array", "grid", "human", "spawn", "note" };
 
         private void ValidateAndExpand(List<Def> defs, List<string> errors)
         {
@@ -480,6 +481,58 @@ namespace ProtoLayout.Editor
                         resolvedAt[copy.Id] = at;
                         rotYById[copy.Id] = GetFloat(src, "rotY", 0f, errors);
                         expanded.Add(copy);
+                    }
+                    continue;
+                }
+
+                if (d.Type == "grid")
+                {
+                    if (d.Kv.ContainsKey("rel"))
+                    {
+                        errors.Add("Line " + d.Line + ": grid does not support rel=.");
+                        continue;
+                    }
+                    Def src;
+                    if (!byId.TryGetValue(d.Id, out src))
+                    {
+                        errors.Add("Line " + d.Line + ": grid source '" + d.Id + "' is not defined above this line.");
+                        continue;
+                    }
+                    if (src.Type == "human" || src.Type == "spawn" || src.Type == "array" || src.Type == "grid")
+                    {
+                        errors.Add("Line " + d.Line + ": grid source must be cube/cyl/sphere/prefab.");
+                        continue;
+                    }
+                    var stepX = GetVec3(d, "stepX", new Vector3(1f, 0f, 0f), errors);
+                    var stepZ = GetVec3(d, "stepZ", new Vector3(0f, 0f, 1f), errors);
+                    int nx = Mathf.RoundToInt(GetFloat(d, "nx", 0f, errors));
+                    int nz = Mathf.RoundToInt(GetFloat(d, "nz", 0f, errors));
+                    if (nx < 1 || nz < 1 || nx > 100 || nz > 100 || nx * nz > 400)
+                    {
+                        errors.Add("Line " + d.Line + ": grid requires 1 <= nx,nz <= 100 and nx*nz <= 400 (got nx=" + nx + ", nz=" + nz + ").");
+                        continue;
+                    }
+                    var srcAt = resolvedAt[d.Id];
+                    float srcRotY = rotYById[d.Id];
+                    for (int j = 0; j < nz; j++)
+                    {
+                        for (int i = 0; i < nx; i++)
+                        {
+                            if (i == 0 && j == 0) continue;
+                            var copy = new Def { Type = src.Type, Id = src.Id + "_g" + (i + 1) + "_" + (j + 1), Line = d.Line };
+                            foreach (var kv in src.Kv) copy.Kv[kv.Key] = kv.Value;
+                            var at = srcAt + stepX * i + stepZ * j;
+                            copy.Kv["at"] = FormatVec3(at);
+                            if (!ids.Add(copy.Id))
+                            {
+                                errors.Add("Line " + d.Line + ": duplicate id '" + copy.Id + "' (from grid).");
+                                continue;
+                            }
+                            byId[copy.Id] = copy;
+                            resolvedAt[copy.Id] = at;
+                            rotYById[copy.Id] = srcRotY;
+                            expanded.Add(copy);
+                        }
                     }
                     continue;
                 }
