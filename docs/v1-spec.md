@@ -80,3 +80,27 @@ v1の第2弾はグリッド一括配置とする（2026-11-28に本人が決定�
   Overall bounds W 12.00 x H 3.00 x D 6.00、center (4.00, 1.50, 1.50)、Warningsなし。
   （内訳：床1＋柱の元1＋gridコピー5＝cube 7。柱は x=0,4,8 × z=0,3 の6点。）
 - 判定基準：数値的に厳密な一致（従来通り）。
+
+## 7. ProBuilder形状（v1第3弾で追加）
+
+前提：プロジェクトに ProBuilder パッケージ（com.unity.probuilder）が導入されていること。生成器はリフレクション経由で API を呼ぶため、未導入でも生成器自体はコンパイルでき、stairs / door 行だけが検証エラー（行番号付き）になる。API の確認記録は docs/probuilder-api-research.md。
+
+- `stairs <id> at= size=w,h,d steps=n [sides=on|off] [rotY] [mat] [col]`
+  - ShapeGenerator.GenerateStair を使用。size は階段全体の外形（幅・総高・奥行）。steps 既定5（1〜200）。sides 既定 on（off では踏面と蹴込みのみ）。
+- `door <id> at= size=w,h,d [ledge=f] [leg=f] [rotY] [mat] [col]`
+  - ShapeGenerator.GenerateDoor を使用。size.x=全幅、size.y=全高、size.z=奥行。ledge は枠上端から天井までの高さ（既定0.3、0<ledge<size.y）、leg は両側の脚幅（既定0.3、0<leg、leg*2<size.x）。
+- どちらも生成後に実メッシュの Renderer.bounds を測り、足元中心（XZ中心・Y最小）が at に一致するよう位置を補正する（形状側のピボット仕様に依存しない）。
+- 既定マテリアルは wall。col=on（既定）で MeshCollider を付ける（既にある場合は付けない）。
+- array / grid の元にもできる（コピーは通常オブジェクトとして生成される）。
+- 生成物には ProBuilderMesh コンポーネントが残るため、卒業（Bake）後も ProBuilder で編集できる。
+
+## 8. 第3弾の検証サンプル（proto-shapes.txt）
+
+床の上に階段とドア枠を置く構成。期待値：
+
+- cube 1 / stairs 1 / door 1、Total 3、renderers 3、materials 2（floor・wall）
+- Overall bounds：W 10.00 × H 3.10 × D 6.00、中心 (5.00, 1.55, 3.00)
+- Warnings なし
+- 内訳：床 x0..10・y0..0.1・z0..6／階段（絶対 at=(2,0.1,1.5)）x1..3・y0.1..1.6・z0..3／ドア（絶対 at=(8,0.1,5.9)）x6.8..9.2・y0.1..3.1・z5.8..6.0
+
+注：階段・ドアの外形が size 通りになることは公式ドキュメントの「size はバウンディングボックス」という記述に基づく前提。実測がずれれば、その対比をもって期待値側か生成側かを切り分ける。

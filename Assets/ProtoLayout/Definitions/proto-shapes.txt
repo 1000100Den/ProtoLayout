@@ -1,0 +1,5 @@
+# ProtoLayout v1 sample: ProBuilder shapes (stairs / door).
+# Requires the ProBuilder package (com.unity.probuilder) installed in the project.
+cube floor at=5,0,3 size=10,0.1,6 mat=floor
+stairs steps1 rel=floor at=-3,0.1,-1.5 size=2,1.5,3 steps=5 mat=wall
+door door1 rel=floor at=3,0.1,2.9 size=2.4,3,0.2 ledge=0.5 leg=0.4 mat=wall

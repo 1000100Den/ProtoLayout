@@ -17,6 +17,8 @@ namespace ProtoLayout.Editor
     ///   prefab &lt;id&gt; path=Assets/.../X.prefab at=x,y,z [rotY=deg] [scale=s]
     ///   array  &lt;srcId&gt; step=x,y,z n=count        (additional copies: srcId_2 .. srcId_(n+1))
     ///   grid   &lt;srcId&gt; stepX=x,y,z nx=cols stepZ=x,y,z nz=rows  (copies: srcId_g&lt;col&gt;_&lt;row&gt;, 1-based; cell 1_1 is the source itself)
+    ///   stairs &lt;id&gt; at=x,y,z size=w,h,d steps=n [sides=on|off] [rotY=deg] [mat=name] [col=on|off]  (ProBuilder package required)
+    ///   door   &lt;id&gt; at=x,y,z size=w,h,d [ledge=f] [leg=f] [rotY=deg] [mat=name] [col=on|off]  (ProBuilder package required)
     ///   human  &lt;id&gt; at=x,y,z [h=height] [rotY=deg]
     ///   spawn  &lt;id&gt; at=x,y,z [rotY=deg]
     ///   note   text="free text"
@@ -417,7 +419,7 @@ namespace ProtoLayout.Editor
 
         // ---------- validation ----------
 
-        private static readonly string[] KnownTypes = { "cube", "cyl", "sphere", "prefab", "array", "grid", "human", "spawn", "note" };
+        private static readonly string[] KnownTypes = { "cube", "cyl", "sphere", "prefab", "array", "grid", "human", "spawn", "note", "stairs", "door" };
 
         private void ValidateAndExpand(List<Def> defs, List<string> errors)
         {
@@ -564,6 +566,30 @@ namespace ProtoLayout.Editor
                 // per-type required values
                 GetVec3(d, "at", Vector3.zero, errors);
                 if (d.Type == "cube") GetVec3(d, "size", Vector3.one, errors);
+                if (d.Type == "stairs" || d.Type == "door")
+                {
+                    var sz = GetVec3(d, "size", Vector3.one, errors);
+                    if (!ProBuilderAvailable())
+                        errors.Add("Line " + d.Line + ": type '" + d.Type + "' requires the ProBuilder package (com.unity.probuilder). Install it via Package Manager.");
+                    if (d.Type == "stairs")
+                    {
+                        int steps = Mathf.RoundToInt(GetFloat(d, "steps", 5f, errors));
+                        if (steps < 1 || steps > 200)
+                            errors.Add("Line " + d.Line + ": stairs steps must be 1..200 (got " + steps + ").");
+                        string sides = GetStr(d, "sides", "on");
+                        if (sides != "on" && sides != "off" && sides != "true" && sides != "false")
+                            errors.Add("Line " + d.Line + ": sides must be on or off (got '" + sides + "').");
+                    }
+                    else
+                    {
+                        float ledge = GetFloat(d, "ledge", 0.3f, errors);
+                        float leg = GetFloat(d, "leg", 0.3f, errors);
+                        if (ledge <= 0f || ledge >= sz.y)
+                            errors.Add("Line " + d.Line + ": door ledge must be > 0 and < size height " + sz.y.ToString("0.###") + " (got " + ledge.ToString("0.###") + ").");
+                        if (leg <= 0f || leg * 2f >= sz.x)
+                            errors.Add("Line " + d.Line + ": door leg must be > 0 and leg*2 < size width " + sz.x.ToString("0.###") + " (got " + leg.ToString("0.###") + ").");
+                    }
+                }
                 if (d.Type == "prefab")
                 {
                     string path = GetStr(d, "path", "");
@@ -589,6 +615,8 @@ namespace ProtoLayout.Editor
                 case "cyl": return "prop";
                 case "sphere": return "interact";
                 case "human": return "human";
+                case "stairs": return "wall";
+                case "door": return "wall";
                 case "spawn": return "spawn";
                 default: return "";
             }
@@ -719,6 +747,103 @@ namespace ProtoLayout.Editor
             if (col != null) DestroyImmediate(col);
         }
 
+        // ---------- ProBuilder bridge (reflection; no hard dependency on the package) ----------
+
+        private static System.Type s_PbShapeGenerator;
+        private static System.Type s_PbPivotLocation;
+        private static bool s_PbChecked;
+
+        private static bool ProBuilderAvailable()
+        {
+            if (!s_PbChecked)
+            {
+                s_PbChecked = true;
+                s_PbShapeGenerator = System.Type.GetType("UnityEngine.ProBuilder.ShapeGenerator, Unity.ProBuilder");
+                if (s_PbShapeGenerator == null)
+                {
+                    foreach (var asm in System.AppDomain.CurrentDomain.GetAssemblies())
+                    {
+                        var t = asm.GetType("UnityEngine.ProBuilder.ShapeGenerator");
+                        if (t != null) { s_PbShapeGenerator = t; break; }
+                    }
+                }
+                if (s_PbShapeGenerator != null)
+                    s_PbPivotLocation = s_PbShapeGenerator.Assembly.GetType("UnityEngine.ProBuilder.PivotLocation");
+            }
+            return s_PbShapeGenerator != null && s_PbPivotLocation != null;
+        }
+
+        private static void InvokeOptional(object target, string name)
+        {
+            foreach (var m in target.GetType().GetMethods())
+            {
+                if (m.Name != name) continue;
+                var ps = m.GetParameters();
+                var args = new object[ps.Length];
+                bool ok = true;
+                for (int k = 0; k < ps.Length; k++)
+                {
+                    if (ps[k].HasDefaultValue) args[k] = ps[k].DefaultValue;
+                    else { ok = false; break; }
+                }
+                if (!ok) continue;
+                m.Invoke(target, args);
+                return;
+            }
+        }
+
+        private GameObject BuildShape(Def d, Vector3 at, float rotY, bool colOn, Material mat, List<string> warnings)
+        {
+            var errors = new List<string>();
+            if (!ProBuilderAvailable()) { warnings.Add(d.Id + ": ProBuilder package not available."); return null; }
+            object pivot = System.Enum.Parse(s_PbPivotLocation, "Center");
+            Component comp = null;
+            var size = GetVec3(d, "size", Vector3.one, errors);
+            if (d.Type == "stairs")
+            {
+                int steps = Mathf.Max(1, Mathf.RoundToInt(GetFloat(d, "steps", 5f, errors)));
+                string sv = GetStr(d, "sides", "on");
+                bool sides = sv != "off" && sv != "false";
+                var m = s_PbShapeGenerator.GetMethod("GenerateStair", new System.Type[] { s_PbPivotLocation, typeof(Vector3), typeof(int), typeof(bool) });
+                if (m == null) { warnings.Add(d.Id + ": ShapeGenerator.GenerateStair not found."); return null; }
+                comp = (Component)m.Invoke(null, new object[] { pivot, size, steps, sides });
+            }
+            else
+            {
+                float ledge = GetFloat(d, "ledge", 0.3f, errors);
+                float leg = GetFloat(d, "leg", 0.3f, errors);
+                var m = s_PbShapeGenerator.GetMethod("GenerateDoor", new System.Type[] { s_PbPivotLocation, typeof(float), typeof(float), typeof(float), typeof(float), typeof(float) });
+                if (m == null) { warnings.Add(d.Id + ": ShapeGenerator.GenerateDoor not found."); return null; }
+                comp = (Component)m.Invoke(null, new object[] { pivot, size.x, size.y, ledge, leg, size.z });
+            }
+            if (comp == null) { warnings.Add(d.Id + ": ProBuilder shape generation returned null."); return null; }
+            var go = comp.gameObject;
+            go.name = d.Id;
+            InvokeOptional(comp, "ToMesh");
+            InvokeOptional(comp, "Refresh");
+            go.transform.position = at;
+            go.transform.rotation = Quaternion.Euler(0f, rotY, 0f);
+            ApplyMat(go, mat);
+            var rend = go.GetComponent<Renderer>();
+            if (rend != null)
+            {
+                // Normalize to the foot-center convention using the actual mesh bounds,
+                // independent of the shape's own pivot placement.
+                var b = rend.bounds;
+                var foot = new Vector3(b.center.x, b.min.y, b.center.z);
+                go.transform.position += (at - foot);
+            }
+            if (colOn && go.GetComponent<Collider>() == null)
+            {
+                var mc = go.AddComponent<MeshCollider>();
+                var mf = go.GetComponent<MeshFilter>();
+                if (mf != null) mc.sharedMesh = mf.sharedMesh;
+            }
+            string matKey = GetStr(d, "mat", DefaultMatFor(d.Type));
+            if (matKey == "floor" || matKey == "wall") go.isStatic = true;
+            return go;
+        }
+
         private GameObject BuildObject(Def d, List<string> warnings)
         {
             var errors = new List<string>();
@@ -823,6 +948,12 @@ namespace ProtoLayout.Editor
                     arrow.transform.localScale = new Vector3(0.12f, 0.02f, 0.4f);
                     RemoveCollider(arrow);
                     ApplyMat(go, mat);
+                    break;
+                }
+                case "stairs":
+                case "door":
+                {
+                    go = BuildShape(d, at, rotY, colOn, mat, warnings);
                     break;
                 }
             }
