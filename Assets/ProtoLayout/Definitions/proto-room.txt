@@ -1,0 +1,19 @@
+# proto-room.txt - sample definition for ProtoLayout v0 (corrected 2026-11-28)
+# Units: metres, Y-up. Origin: SW corner of the floor. Floor top surface = y0.
+# IMPORTANT: at= is the FOOT-CENTER of each object (centre of its footprint),
+# not its corner. The floor therefore sits at at=5,0,3 (centre of the 10 x 6 floor).
+# Walls are offset outward by their thickness so the inner room size reads as 10 x 6.
+
+cube  floor   at=5,0,3          size=10,0.1,6     mat=floor
+cube  wall_n  at=5,0,6.05       size=10.2,3.2,0.1 mat=wall
+cube  wall_s  at=5,0,-0.05      size=10.2,3.2,0.1 mat=wall
+cube  wall_w  at=-0.05,0,3      size=0.1,3.2,6    mat=wall
+cube  wall_e  at=10.05,0,3      size=0.1,3.2,6    mat=wall
+cube  pillar1 at=3,0,2          size=0.4,3.2,0.4  mat=wall
+cube  pillar2 at=7,0,2          size=0.4,3.2,0.4  mat=wall
+cube  stage   at=8,0,5.25       size=4,0.4,1.5    mat=prop
+cube  desk    at=9,0,1          size=1.6,0.75,0.8 mat=prop rotY=180
+cube  chair   at=8.43,0,2.03    size=0.45,0.9,0.45 mat=prop rotY=180
+human guest   at=5,0,3          h=1.7 rotY=90
+spawn spawn1  at=1,0,1          rotY=45
+note  text="Stage size is provisional. Check the feel in ClientSim."
