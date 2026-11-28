@@ -514,14 +514,14 @@ namespace ProtoLayout.Editor
                     }
                     var srcAt = resolvedAt[d.Id];
                     float srcRotY = rotYById[d.Id];
-                    for (int j = 0; j < nz; j++)
+                    for (int gz = 0; gz < nz; gz++)
                     {
-                        for (int i = 0; i < nx; i++)
+                        for (int gx = 0; gx < nx; gx++)
                         {
-                            if (i == 0 && j == 0) continue;
-                            var copy = new Def { Type = src.Type, Id = src.Id + "_g" + (i + 1) + "_" + (j + 1), Line = d.Line };
+                            if (gx == 0 && gz == 0) continue;
+                            var copy = new Def { Type = src.Type, Id = src.Id + "_g" + (gx + 1) + "_" + (gz + 1), Line = d.Line };
                             foreach (var kv in src.Kv) copy.Kv[kv.Key] = kv.Value;
-                            var at = srcAt + stepX * i + stepZ * j;
+                            var at = srcAt + stepX * gx + stepZ * gz;
                             copy.Kv["at"] = FormatVec3(at);
                             if (!ids.Add(copy.Id))
                             {
