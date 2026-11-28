@@ -17,7 +17,7 @@
 
 ## 生成・配線
 - 生成器：`Assets/ProtoLayout/Editor/ProtoGimmickGenerator.cs`（メニュー Tools/ProtoLayout/Gimmick Generator Window）。SDK 非依存（UdonSharp 呼び出しはリフレクション）。
-- UdonSharp スクリプト `ProtoToggleInteract` は生成器内テンプレートから `Assets/ProtoLayout/Udon/ProtoToggleInteract.cs` へ初回 Apply 時に書き出す。書き出し後は Unity のコンパイル完了を待って再 Apply する2段階フロー（ウィンドウのレポートで案内）。
+- UdonSharp スクリプト `ProtoToggleInteract` は生成器内テンプレートから `Assets/ProtoLayout/Udon/ProtoToggleInteract.cs` へ初回 Apply 時に書き出す。その後、対になる UdonSharpProgramAsset（`ProtoToggleInteract.asset`、同一フォルダ・同一ベース名・sourceCsScript リンク）も生成器が作成する。ディスクへ書いただけの .cs にはプログラムアセットが自動生成されないため、この作成が必須（2026-11-28 の実機確認で判明）。フローは「スクリプト書き出し → プログラムアセット作成 → 配線」の最大3段階で、各段階の終わりにウィンドウのレポートが次の操作を案内する。Program Source が空の既存ビヘイビアがある場合は、破棄して付け直す回復処理を行う。
 - 配線は公式エディタAPI（UdonSharpUndo.AddComponent / ApplyProxyModifications）をリフレクションで呼ぶ。既に付いている場合は target を更新する（冪等）。
 - スクリプトの同期方式：ManualSync、`[UdonSynced] bool _stateOn`（初期値 true）、Interact 時は SetOwner（ローカル）→ 反転 → ApplyState → RequestSerialization、OnDeserialization で ApplyState。Start でも ApplyState を呼び、遅延入室者・初期状態の不整合を防ぐ。
 

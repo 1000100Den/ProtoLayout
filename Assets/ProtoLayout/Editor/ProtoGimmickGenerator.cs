@@ -34,6 +34,7 @@ namespace ProtoLayout.Editor
     public class ProtoGimmickGenerator : EditorWindow
     {
         private const string ScriptAssetPath = "Assets/ProtoLayout/Udon/ProtoToggleInteract.cs";
+        private const string ProgramAssetPath = "Assets/ProtoLayout/Udon/ProtoToggleInteract.asset";
         private const string ScriptClassName = "ProtoToggleInteract";
 
         private TextAsset _definition;
@@ -269,6 +270,101 @@ namespace ProtoLayout.Editor
             return false;
         }
 
+        // A U# script written straight to disk never gets its UdonSharpProgramAsset
+        // automatically (only the Assets > Create > U# Script flow creates the pair).
+        // Without it, AddUdonSharpComponent produces a behaviour whose Program Source
+        // is empty ("Unable to find valid U# program asset associated with script").
+        // So the generator creates the paired asset itself: same folder, same
+        // basename, sourceCsScript linked to the script's MonoScript.
+        private bool EnsureProgramAsset(List<string> errors, out bool created)
+        {
+            created = false;
+            var paType = FindType("UdonSharp.UdonSharpProgramAsset");
+            if (paType == null) { errors.Add("UdonSharp.UdonSharpProgramAsset type was not found."); return false; }
+            var mono = AssetDatabase.LoadAssetAtPath<MonoScript>(ScriptAssetPath);
+            if (mono == null) { errors.Add("MonoScript not found at " + ScriptAssetPath + "."); return false; }
+
+            var guids = AssetDatabase.FindAssets("t:" + paType.Name);
+            for (int i = 0; i < guids.Length; i++)
+            {
+                var path = AssetDatabase.GUIDToAssetPath(guids[i]);
+                var asset = AssetDatabase.LoadAssetAtPath(path, paType);
+                if (asset == null) continue;
+                var so = new SerializedObject(asset);
+                var prop = so.FindProperty("sourceCsScript");
+                if (prop != null && prop.objectReferenceValue == mono)
+                {
+                    Debug.Log("[ProtoGimmick] program asset found: " + path);
+                    return true;
+                }
+            }
+
+            var inst = ScriptableObject.CreateInstance(paType);
+            var nso = new SerializedObject(inst);
+            var nprop = nso.FindProperty("sourceCsScript");
+            if (nprop == null)
+            {
+                errors.Add("UdonSharpProgramAsset has no 'sourceCsScript' property; cannot link the script.");
+                DestroyImmediate(inst);
+                return false;
+            }
+            nprop.objectReferenceValue = mono;
+            nso.ApplyModifiedPropertiesWithoutUndo();
+            AssetDatabase.CreateAsset(inst, ProgramAssetPath);
+            AssetDatabase.SaveAssets();
+            AssetDatabase.Refresh();
+            created = true;
+            Debug.Log("[ProtoGimmick] program asset created: " + ProgramAssetPath);
+            return true;
+        }
+
+        private Component GetBackingUdonBehaviour(Component proxy, GameObject go)
+        {
+            var utilType = FindType("UdonSharpEditor.UdonSharpEditorUtility");
+            if (utilType != null)
+            {
+                foreach (var m in utilType.GetMethods(BindingFlags.Public | BindingFlags.Static))
+                {
+                    if (m.Name != "GetUdonBehaviour") continue;
+                    var ps = m.GetParameters();
+                    if (ps.Length == 1 && ps[0].ParameterType.IsInstanceOfType(proxy))
+                        return (Component)m.Invoke(null, new object[] { proxy });
+                }
+            }
+            var ubType = FindType("VRC.Udon.UdonBehaviour");
+            if (ubType != null) return go.GetComponent(ubType);
+            return null;
+        }
+
+        private static bool HasProgramSource(Component udonBehaviour)
+        {
+            if (udonBehaviour == null) return false;
+            var so = new SerializedObject(udonBehaviour);
+            var prop = so.FindProperty("programSource");
+            if (prop == null) prop = so.FindProperty("ProgramSource");
+            if (prop == null) return true; // cannot tell; assume fine
+            return prop.objectReferenceValue != null;
+        }
+
+        private void DestroyProxy(Component proxy)
+        {
+            var utilType = FindType("UdonSharpEditor.UdonSharpEditorUtility");
+            if (utilType != null)
+            {
+                foreach (var m in utilType.GetMethods(BindingFlags.Public | BindingFlags.Static))
+                {
+                    if (m.Name != "DestroyImmediate") continue;
+                    var ps = m.GetParameters();
+                    if (ps.Length == 1 && ps[0].ParameterType.IsInstanceOfType(proxy))
+                    {
+                        m.Invoke(null, new object[] { proxy });
+                        return;
+                    }
+                }
+            }
+            DestroyImmediate(proxy);
+        }
+
         // ---------- the UdonSharp template ----------
 
         private const string ScriptTemplate =
@@ -347,7 +443,20 @@ public class ProtoToggleInteract : UdonSharpBehaviour
             var scriptType = FindTypeByName(ScriptClassName);
             if (scriptType == null)
             {
-                _report = "WAITING: " + ScriptAssetPath + " exists but the type " + ScriptClassName + " is not compiled yet (or UdonSharp program asset is missing). Wait for compilation, then press Apply again. If this persists, check the Console for UdonSharp errors.";
+                _report = "WAITING: " + ScriptAssetPath + " exists but the type " + ScriptClassName + " is not compiled yet. Wait for compilation, then press Apply again. If this persists, check the Console for UdonSharp errors.";
+                Debug.Log("[ProtoGimmick] " + _report);
+                return;
+            }
+
+            bool paCreated;
+            if (!EnsureProgramAsset(errors, out paCreated))
+            {
+                ShowReport("APPLY FAILED - program asset could not be prepared.", errors, null);
+                return;
+            }
+            if (paCreated)
+            {
+                _report = "STEP 2 DONE: created the U# program asset " + ProgramAssetPath + " (a script written to disk does not get one automatically). Wait for compilation to finish, then press Apply again to wire the gimmicks.";
                 Debug.Log("[ProtoGimmick] " + _report);
                 return;
             }
@@ -361,6 +470,16 @@ public class ProtoToggleInteract : UdonSharpBehaviour
                 var srcGo = sceneMap[d.Src];
                 var targetGo = sceneMap[d.Target];
                 var proxy = srcGo.GetComponent(scriptType);
+                if (proxy != null)
+                {
+                    var backing = GetBackingUdonBehaviour(proxy, srcGo);
+                    if (!HasProgramSource(backing))
+                    {
+                        Debug.Log("[ProtoGimmick] " + d.Id + ": existing behaviour on '" + d.Src + "' has no program source; recreating it.");
+                        DestroyProxy(proxy);
+                        proxy = null;
+                    }
+                }
                 if (proxy == null)
                 {
                     proxy = AddProxy(srcGo, scriptType, errors);

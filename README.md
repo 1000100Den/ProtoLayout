@@ -89,7 +89,7 @@ v1第1弾（2026-11-28）：変数＋式と相対配置 rel= を追加。v1第2�
 3. 通常の Generator Window で `proto-gimmick-room.txt` を Generate し、Report が次と完全一致することを確認する。
    - cube 3件、Total objects 3件、renderers 3、distinct materials 3、Overall bounds W 10.00 × H 1.30 × D 6.00・中心 (5.00, 0.65, 3.00)、Warningsなし。
 4. メニュー Tools/ProtoLayout/Gimmick Generator Window を開き、Definition が `vrc-gimmicks.txt` になっていることを確認して Apply する。
-   - 初回は UdonSharp スクリプト（Assets/ProtoLayout/Udon/ProtoToggleInteract.cs）の書き出しのみで終わる場合がある。その場合はコンパイル完了後に再度 Apply する。
+   - 初回は UdonSharp スクリプト（Assets/ProtoLayout/Udon/ProtoToggleInteract.cs）の書き出しのみ、次回はプログラムアセット（ProtoToggleInteract.asset）の作成のみで終わる場合がある。各回のレポートの案内に従い、コンパイル完了後に再度 Apply すること（最大で Apply 3回）。
 5. レポートに `g1: interact switch1 -> toggle-active lamp (ProtoToggleInteract, ManualSync, synced bool)` と `Gimmicks applied: 1` が出ること。
 6. シーンで switch1 を選択し、Udon Behaviour（ProtoToggleInteract）が付いていて Target に lamp が入っていること。
 7. ClientSim（再生）で switch1 をクリックするたびに lamp が表示／非表示に切り替わること。
