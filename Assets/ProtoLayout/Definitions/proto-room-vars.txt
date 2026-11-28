@@ -1,0 +1,25 @@
+# proto-room-vars.txt - same room as proto-room.txt, written with variables + rel (v1 sample)
+# Units: metres, Y-up. Origin: SW corner of the floor. Floor top surface = y0.
+# at= is the FOOT-CENTER. With rel=<id>, at= is an offset from that object's foot-center.
+# Expected report is IDENTICAL to proto-room.txt:
+#   cube 10 / human 1 / spawn 1, Total 12, renderers 14, materials 5
+#   Overall bounds W 10.20 x H 3.20 x D 6.20, center (5.00, 1.60, 3.00)
+
+$W=10
+$D=6
+$H=3.2
+$T=0.1
+
+cube  floor   at=$W/2,0,$D/2            size=$W,0.1,$D       mat=floor
+cube  wall_n  rel=floor at=0,0,$D/2+0.05        size=$W+0.2,$H,$T  mat=wall
+cube  wall_s  rel=floor at=0,0,-$D/2-0.05       size=$W+0.2,$H,$T  mat=wall
+cube  wall_w  rel=floor at=-$W/2-0.05,0,0       size=$T,$H,$D      mat=wall
+cube  wall_e  rel=floor at=$W/2+0.05,0,0        size=$T,$H,$D      mat=wall
+cube  pillar1 rel=floor at=-2,0,-1              size=0.4,3.2,0.4   mat=wall
+cube  pillar2 rel=floor at=2,0,-1               size=0.4,3.2,0.4   mat=wall
+cube  stage   rel=floor at=3,0,2.25             size=4,0.4,1.5     mat=prop
+cube  desk    rel=floor at=4,0,-2               size=1.6,0.75,0.8 mat=prop rotY=180
+cube  chair   rel=floor at=3.43,0,-0.97         size=0.45,0.9,0.45 mat=prop rotY=180
+human guest   rel=floor at=0,0,0                h=1.7 rotY=90
+spawn spawn1  rel=floor at=-4,0,-2              rotY=45
+note  text="Same room as proto-room.txt, via variables and rel."

@@ -1,13 +1,15 @@
-# ProtoLayout v0 — 検証手順書
+# ProtoLayout v1 — 検証手順書
 
-AIと共同でVRChatワールドの初期プロトタイピングを行うための、仮アセット配置ツール（試作v0）。
+AIと共同でVRChatワールドの初期プロトタイピングを行うための、仮アセット配置ツール。
+v1第1弾（2026-11-28）：変数＋式と相対配置 rel= を追加。仕様は `docs/v1-spec.md`。
 定義ファイル（平文テキスト）を書くと、Cube等のプリミティブやPrefabがシーンに配置される。
 設計書：`workspace/research_notes/vrchat-world-scenery-placement-20261128-0743/prototype-design.md`
 
 ## 受け渡し方式（決定事項）
 
 - 定義ファイルは**対象のUnityプロジェクト内**（`Assets/ProtoLayout/Definitions/`）に置き、受け渡しはチャット経由で固定ファイル名とする。Muse側でもワークスペースにミラー保管する。
-- 理由：生成器のエラーは「ファイル名＋行番号」で出るため、プロジェクト内の実ファイルとMuse側の写しが常に一致していることがデバッグの前提になる。リポジトリ管理への移行は継続プロジェクト化した時点で行う。
+- 理由：生成器のエラーは「ファイル名＋行番号」で出るため、プロジェクト内の実ファイルとMuse側の写しが常に一致していることがデバッグの前提になる。
+- 継続プロジェクト化（2026-11-28）以降、成果物はGitHubリポジトリ https://github.com/1000100Den/ProtoLayout 経由で受け渡す。定義ファイルもリポジトリ内の `Assets/ProtoLayout/Definitions/` が正本。
 
 ## セットアップ（検証用の空プロジェクト）
 
@@ -30,6 +32,16 @@ AIと共同でVRChatワールドの初期プロトタイピングを行うため
 2. Definition欄に `Assets/ProtoLayout/Definitions/proto-room.txt` をドラッグ＆ドロップする（Material Registryは自動で入る。空なら手動で `MaterialRegistry.asset` を指定）。
 3. **Generate** ボタンを押す。
 4. ウィンドウ下部のReportと、UnityのConsoleを確認する。
+
+## v1の検証（今回の確認対象）
+
+手順は「生成の実行」と同じだが、対象ファイルと期待値が次の通り。
+
+1. まず従来の `proto-room.txt` で Generate し、Reportが下記「期待値」と完全一致すること（v0回帰確認）。
+2. 次に Definition欄を `Assets/ProtoLayout/Definitions/proto-room-vars.txt` に差し替えて Generate する。
+   - これは同じ部屋を変数＋relだけで書き直した定義で、Reportは proto-room.txt の場合と**完全一致**するのが期待値。
+   - ルート名は `__Proto_proto-room-vars` になり、GENERATED行のファイル名も変わるが、それ以外（内訳・Total・renderers・materials・Overall bounds・Warningsなし）は同一。
+3. コンパイルエラーが出た場合は、その全文（ログの該当部分）を報告する。
 
 ## 期待値（サンプル定義 proto-room.txt の場合）
 
@@ -60,3 +72,5 @@ AIと共同でVRChatワールドの初期プロトタイピングを行うため
 - 種別：cube / cyl / sphere / prefab / array / human / spawn / note。詳細は設計書 §3。
 - マテリアルは役割名で指定する：floor（濃い灰）/ wall（明るい灰）/ prop（茶）/ interact（オレンジ）/ trigger（半透明の赤）/ human（青）/ spawn（緑）。
 - 検証エラーが1件でもあると、シーンは変更されず、エラーが全件表示される。
+- 変数（v1）：`$W=10` のように行頭で定義し、数値の各成分に `$W/2`、`$W+0.2`、`-$D/2-0.05` のような式を書ける。使えるのは数値・`$変数`・`+ - * /`・括弧・単項符号で、式の中に空白は書けない。定義より上で参照すること（前方参照・再定義・0除算は検証エラー）。
+- 相対配置（v1）：`rel=<ID>` を付けると `at=` は参照先の足元中心からのオフセットになり、参照先の rotY で回転して解釈される。参照先はその行より上で定義したものに限る。`at=` 省略時はオフセット (0,0,0)。

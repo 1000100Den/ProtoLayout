@@ -9,7 +9,7 @@ using UnityEngine.SceneManagement;
 namespace ProtoLayout.Editor
 {
     /// <summary>
-    /// ProtoLayout v0 - text definition -> placeholder scenery generator.
+    /// ProtoLayout v1 - text definition -> placeholder scenery generator.
     /// Definition format (one object per line):
     ///   cube   &lt;id&gt; at=x,y,z size=w,h,d [rotY=deg] [mat=name] [col=on|off]
     ///   cyl    &lt;id&gt; at=x,y,z r=radius h=height [rotY=deg] [mat=name] [col=on|off]
@@ -19,6 +19,8 @@ namespace ProtoLayout.Editor
     ///   human  &lt;id&gt; at=x,y,z [h=height] [rotY=deg]
     ///   spawn  &lt;id&gt; at=x,y,z [rotY=deg]
     ///   note   text="free text"
+    ///   $NAME=expr   variable definition (expr: numbers, $var, + - * /, parentheses; no spaces inside an expression)
+    ///   any object type may add rel=<id>: at= then is an offset from <id>'s foot-center, rotated by <id>'s rotY.
     /// Convention: at= is the FOOT-CENTER point (where the object touches the floor), not the center.
     /// Lines starting with # are comments. Validation reports ALL errors before touching the scene.
     /// </summary>
@@ -28,6 +30,14 @@ namespace ProtoLayout.Editor
         private ProtoMaterialRegistry _registry;
         private string _report = "";
         private Vector2 _reportScroll;
+
+        private class VarDef
+        {
+            public float Value;
+            public int Line;
+        }
+
+        private readonly Dictionary<string, VarDef> _vars = new Dictionary<string, VarDef>();
 
         private const string RootPrefix = "__Proto_";
         private const string BaseFolder = "Assets/ProtoLayout";
@@ -119,7 +129,7 @@ namespace ProtoLayout.Editor
 
         private void OnGUI()
         {
-            EditorGUILayout.LabelField("ProtoLayout Generator v0", EditorStyles.boldLabel);
+            EditorGUILayout.LabelField("ProtoLayout Generator v1", EditorStyles.boldLabel);
             _definition = (TextAsset)EditorGUILayout.ObjectField("Definition (.txt)", _definition, typeof(TextAsset), false);
             _registry = (ProtoMaterialRegistry)EditorGUILayout.ObjectField("Material Registry", _registry, typeof(ProtoMaterialRegistry), false);
 
@@ -167,15 +177,182 @@ namespace ProtoLayout.Editor
             return true;
         }
 
+        // ----- numeric expressions (v1): numbers, $var, + - * /, parentheses, unary +/- -----
+
+        private class ExprParser
+        {
+            public string Text;
+            public int Pos;
+            public int Line;
+            public Dictionary<string, VarDef> Vars;
+            public List<string> Errors;
+            public bool Failed;
+
+            public void Fail(string msg)
+            {
+                if (!Failed) Errors.Add("Line " + Line + ": " + msg);
+                Failed = true;
+            }
+
+            public float ParseAll()
+            {
+                float v = ParseExpr();
+                if (!Failed && Pos < Text.Length)
+                    Fail("unexpected character '" + Text[Pos] + "' in expression '" + Text + "'.");
+                return v;
+            }
+
+            private float ParseExpr()
+            {
+                float v = ParseTerm();
+                while (!Failed && Pos < Text.Length && (Text[Pos] == '+' || Text[Pos] == '-'))
+                {
+                    char op = Text[Pos]; Pos++;
+                    float rhs = ParseTerm();
+                    v = (op == '+') ? v + rhs : v - rhs;
+                }
+                return v;
+            }
+
+            private float ParseTerm()
+            {
+                float v = ParseFactor();
+                while (!Failed && Pos < Text.Length && (Text[Pos] == '*' || Text[Pos] == '/'))
+                {
+                    char op = Text[Pos]; Pos++;
+                    float rhs = ParseFactor();
+                    if (op == '*') { v = v * rhs; }
+                    else
+                    {
+                        if (rhs == 0f) { Fail("division by zero in expression '" + Text + "'."); return v; }
+                        v = v / rhs;
+                    }
+                }
+                return v;
+            }
+
+            private float ParseFactor()
+            {
+                if (Pos >= Text.Length) { Fail("expression '" + Text + "' ends unexpectedly."); return 0f; }
+                char c = Text[Pos];
+                if (c == '-') { Pos++; return -ParseFactor(); }
+                if (c == '+') { Pos++; return ParseFactor(); }
+                if (c == '(')
+                {
+                    Pos++;
+                    float v = ParseExpr();
+                    if (Pos >= Text.Length || Text[Pos] != ')') { Fail("missing ')' in expression '" + Text + "'."); return v; }
+                    Pos++;
+                    return v;
+                }
+                if (c == '$')
+                {
+                    Pos++;
+                    int start = Pos;
+                    while (Pos < Text.Length && (char.IsLetterOrDigit(Text[Pos]) || Text[Pos] == '_')) Pos++;
+                    if (Pos == start) { Fail("'$' must be followed by a variable name in expression '" + Text + "'."); return 0f; }
+                    string name = Text.Substring(start, Pos - start);
+                    VarDef vd;
+                    if (!Vars.TryGetValue(name, out vd)) { Fail("variable '$" + name + "' is not defined above this line."); return 0f; }
+                    if (vd.Line >= Line) { Fail("variable '$" + name + "' is not defined above this line."); return 0f; }
+                    return vd.Value;
+                }
+                if (char.IsDigit(c) || c == '.')
+                {
+                    int start = Pos;
+                    while (Pos < Text.Length && (char.IsDigit(Text[Pos]) || Text[Pos] == '.')) Pos++;
+                    string num = Text.Substring(start, Pos - start);
+                    float v;
+                    if (!float.TryParse(num, NumberStyles.Float, CultureInfo.InvariantCulture, out v))
+                    { Fail("bad number '" + num + "' in expression '" + Text + "'."); return 0f; }
+                    return v;
+                }
+                Fail("unexpected character '" + c + "' in expression '" + Text + "'.");
+                return 0f;
+            }
+        }
+
+        private bool TryEvalExpr(string s, int line, List<string> errors, out float v)
+        {
+            v = 0f;
+            if (string.IsNullOrEmpty(s)) { errors.Add("Line " + line + ": empty numeric value."); return false; }
+            var parser = new ExprParser { Text = s, Pos = 0, Line = line, Vars = _vars, Errors = errors };
+            float result = parser.ParseAll();
+            if (parser.Failed) return false;
+            v = result;
+            return true;
+        }
+
+        private bool TryEvalVec3(string s, int line, List<string> errors, out Vector3 v)
+        {
+            v = Vector3.zero;
+            if (string.IsNullOrEmpty(s)) return false;
+            var parts = s.Split(',');
+            if (parts.Length != 3) return false;
+            float x, y, z;
+            if (!TryEvalExpr(parts[0], line, errors, out x) || !TryEvalExpr(parts[1], line, errors, out y) || !TryEvalExpr(parts[2], line, errors, out z))
+                return false;
+            v = new Vector3(x, y, z);
+            return true;
+        }
+
+        private static string FormatVec3(Vector3 v)
+        {
+            return v.x.ToString(CultureInfo.InvariantCulture) + "," +
+                   v.y.ToString(CultureInfo.InvariantCulture) + "," +
+                   v.z.ToString(CultureInfo.InvariantCulture);
+        }
+
+        private static Vector3 RotateY(Vector3 offset, float rotYdeg)
+        {
+            if (Mathf.Abs(rotYdeg) < 0.0001f) return offset;
+            float rad = rotYdeg * Mathf.Deg2Rad;
+            float cos = Mathf.Cos(rad);
+            float sin = Mathf.Sin(rad);
+            return new Vector3(offset.x * cos + offset.z * sin, offset.y, -offset.x * sin + offset.z * cos);
+        }
+
         private List<Def> Parse(string text, List<string> errors)
         {
             var defs = new List<Def>();
+            _vars.Clear();
             var lines = text.Replace("\r\n", "\n").Split('\n');
             for (int i = 0; i < lines.Length; i++)
             {
                 int lineNo = i + 1;
                 string raw = lines[i].Trim();
                 if (raw.Length == 0 || raw.StartsWith("#")) continue;
+
+                if (raw.StartsWith("$"))
+                {
+                    string compact = raw.Replace(" ", "").Replace("\t", "");
+                    int eq = compact.IndexOf('=');
+                    if (eq < 2)
+                    {
+                        errors.Add("Line " + lineNo + ": variable definition must look like $NAME=expression.");
+                        continue;
+                    }
+                    string name = compact.Substring(1, eq - 1);
+                    bool nameOk = name.Length > 0 && (char.IsLetter(name[0]) || name[0] == '_');
+                    for (int ci = 0; ci < name.Length && nameOk; ci++)
+                        if (!char.IsLetterOrDigit(name[ci]) && name[ci] != '_') nameOk = false;
+                    if (!nameOk)
+                    {
+                        errors.Add("Line " + lineNo + ": bad variable name '$" + name + "'.");
+                        continue;
+                    }
+                    if (_vars.ContainsKey(name))
+                    {
+                        errors.Add("Line " + lineNo + ": variable '$" + name + "' is already defined (line " + _vars[name].Line + ").");
+                        continue;
+                    }
+                    string rhs = compact.Substring(eq + 1);
+                    float val;
+                    // The variable being defined must not see itself, and its own line is the use line.
+                    if (!TryEvalExpr(rhs, lineNo, errors, out val)) continue;
+                    _vars[name] = new VarDef { Value = val, Line = lineNo };
+                    continue;
+                }
 
                 if (raw.StartsWith("note"))
                 {
@@ -216,9 +393,9 @@ namespace ProtoLayout.Editor
             string s;
             if (!d.Kv.TryGetValue(key, out s)) return fallback;
             float v;
-            if (!TryParseFloat(s, out v))
+            if (!TryEvalExpr(s, d.Line, errors, out v))
             {
-                errors.Add("Line " + d.Line + ": value of '" + key + "' is not a number: '" + s + "'.");
+                errors.Add("Line " + d.Line + ": value of '" + key + "' is not a valid number/expression: '" + s + "'.");
                 return fallback;
             }
             return v;
@@ -229,9 +406,9 @@ namespace ProtoLayout.Editor
             string s;
             if (!d.Kv.TryGetValue(key, out s)) return fallback;
             Vector3 v;
-            if (!TryParseVec3(s, out v))
+            if (!TryEvalVec3(s, d.Line, errors, out v))
             {
-                errors.Add("Line " + d.Line + ": value of '" + key + "' is not x,y,z: '" + s + "'.");
+                errors.Add("Line " + d.Line + ": value of '" + key + "' is not x,y,z (numbers/expressions): '" + s + "'.");
                 return fallback;
             }
             return v;
@@ -246,6 +423,8 @@ namespace ProtoLayout.Editor
             var ids = new HashSet<string>();
             var byId = new Dictionary<string, Def>();
             var expanded = new List<Def>();
+            var resolvedAt = new Dictionary<string, Vector3>();
+            var rotYById = new Dictionary<string, float>();
 
             for (int i = 0; i < defs.Count; i++)
             {
@@ -261,6 +440,11 @@ namespace ProtoLayout.Editor
 
                 if (d.Type == "array")
                 {
+                    if (d.Kv.ContainsKey("rel"))
+                    {
+                        errors.Add("Line " + d.Line + ": array does not support rel=.");
+                        continue;
+                    }
                     Def src;
                     if (!byId.TryGetValue(d.Id, out src))
                     {
@@ -286,18 +470,32 @@ namespace ProtoLayout.Editor
                         var copy = new Def { Type = src.Type, Id = src.Id + "_" + (c + 1), Line = d.Line };
                         foreach (var kv in src.Kv) copy.Kv[kv.Key] = kv.Value;
                         var at = srcAt + step * c;
-                        copy.Kv["at"] = at.x.ToString(CultureInfo.InvariantCulture) + "," +
-                                        at.y.ToString(CultureInfo.InvariantCulture) + "," +
-                                        at.z.ToString(CultureInfo.InvariantCulture);
+                        copy.Kv["at"] = FormatVec3(at);
                         if (!ids.Add(copy.Id))
                         {
                             errors.Add("Line " + d.Line + ": duplicate id '" + copy.Id + "' (from array).");
                             continue;
                         }
                         byId[copy.Id] = copy;
+                        resolvedAt[copy.Id] = at;
+                        rotYById[copy.Id] = GetFloat(src, "rotY", 0f, errors);
                         expanded.Add(copy);
                     }
                     continue;
+                }
+
+                string relId = GetStr(d, "rel", "");
+                if (relId.Length > 0)
+                {
+                    Def relSrc;
+                    if (!byId.TryGetValue(relId, out relSrc))
+                    {
+                        errors.Add("Line " + d.Line + ": rel target '" + relId + "' is not defined above this line.");
+                        continue;
+                    }
+                    Vector3 offset = d.Kv.ContainsKey("at") ? GetVec3(d, "at", Vector3.zero, errors) : Vector3.zero;
+                    Vector3 resolved = resolvedAt[relId] + RotateY(offset, rotYById[relId]);
+                    d.Kv["at"] = FormatVec3(resolved);
                 }
 
                 if (!ids.Add(d.Id))
@@ -306,6 +504,8 @@ namespace ProtoLayout.Editor
                     continue;
                 }
                 byId[d.Id] = d;
+                resolvedAt[d.Id] = GetVec3(d, "at", Vector3.zero, errors);
+                rotYById[d.Id] = GetFloat(d, "rotY", 0f, errors);
                 expanded.Add(d);
 
                 // per-type required values
