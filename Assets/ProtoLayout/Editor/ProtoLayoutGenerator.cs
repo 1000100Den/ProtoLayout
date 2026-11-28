@@ -388,7 +388,7 @@ namespace ProtoLayout.Editor
             return d.Kv.TryGetValue(key, out v) ? v : fallback;
         }
 
-        private static float GetFloat(Def d, string key, float fallback, List<string> errors)
+        private float GetFloat(Def d, string key, float fallback, List<string> errors)
         {
             string s;
             if (!d.Kv.TryGetValue(key, out s)) return fallback;
@@ -401,7 +401,7 @@ namespace ProtoLayout.Editor
             return v;
         }
 
-        private static Vector3 GetVec3(Def d, string key, Vector3 fallback, List<string> errors)
+        private Vector3 GetVec3(Def d, string key, Vector3 fallback, List<string> errors)
         {
             string s;
             if (!d.Kv.TryGetValue(key, out s)) return fallback;
