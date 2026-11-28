@@ -1,0 +1,4 @@
+# Layout for the gimmick minimal prototype: floor + lamp (target) + switch (interact source).
+cube floor at=5,0,3 size=10,0.1,6 mat=floor
+cube lamp at=5,0.1,3 size=0.6,1.2,0.6 mat=prop
+cube switch1 rel=floor at=-4,0.1,-2 size=0.4,0.4,0.4 mat=interact

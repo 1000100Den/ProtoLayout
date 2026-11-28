@@ -1,0 +1,3 @@
+# Gimmick definitions for VRChat (ProtoLayout Gimmick Generator).
+# Pattern v0: gimmick <id> on=interact src=<layoutId> target=<layoutId> do=toggle-active
+gimmick g1 on=interact src=switch1 target=lamp do=toggle-active

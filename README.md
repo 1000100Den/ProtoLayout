@@ -45,6 +45,8 @@ v1第1弾（2026-11-28）：変数＋式と相対配置 rel= を追加。v1第2�
 4. （v1第2弾・グリッド）Definition欄を `Assets/ProtoLayout/Definitions/proto-grid.txt` に差し替えて Generate する。
    - 期待値：cube 7件、human 1件、Total objects 8件、renderers 9、distinct materials 3、Overall bounds W 12.00 × H 3.00 × D 6.00・中心 (4.00, 1.50, 1.50)、Warningsなし。
    - 柱が x=0,4,8 × z=0,3 の6点に立っていれば配置も一致。
+5. （v1第3弾・ProBuilder形状）Definition欄を `Assets/ProtoLayout/Definitions/proto-shapes.txt` に差し替えて Generate する。前提としてプロジェクトに ProBuilder パッケージが必要。
+   - 期待値：cube 1件、stairs 1件、door 1件、Total objects 3件、renderers 3、distinct materials 2、Overall bounds W 10.00 × H 3.10 × D 6.00・中心 (5.00, 1.55, 3.00)、Warningsなし。
 
 ## 期待値（サンプル定義 proto-room.txt の場合）
 
@@ -72,8 +74,24 @@ v1第1弾（2026-11-28）：変数＋式と相対配置 rel= を追加。v1第2�
 
 - 1行1オブジェクト。`#` 以降はコメント。
 - 座標 `at=` は中心ではなく**足元中心**（床に接する点）。
-- 種別：cube / cyl / sphere / prefab / array / human / spawn / note。詳細は設計書 §3。
+- 種別：cube / cyl / sphere / prefab / array / grid / human / spawn / note / stairs / door（stairs・door は ProBuilder 必須）。詳細は設計書 §3 と docs/v1-spec.md。
 - マテリアルは役割名で指定する：floor（濃い灰）/ wall（明るい灰）/ prop（茶）/ interact（オレンジ）/ trigger（半透明の赤）/ human（青）/ spawn（緑）。
 - 検証エラーが1件でもあると、シーンは変更されず、エラーが全件表示される。
 - 変数（v1）：`$W=10` のように行頭で定義し、数値の各成分に `$W/2`、`$W+0.2`、`-$D/2-0.05` のような式を書ける。使えるのは数値・`$変数`・`+ - * /`・括弧・単項符号で、式の中に空白は書けない。定義より上で参照すること（前方参照・再定義・0除算は検証エラー）。
 - 相対配置（v1）：`rel=<ID>` を付けると `at=` は参照先の足元中心からのオフセットになり、参照先の rotY で回転して解釈される。参照先はその行より上で定義したものに限る。`at=` 省略時はオフセット (0,0,0)。
+
+## ギミック最小試作の検証（vrc-gimmicks.txt）
+
+前提：検証は **VRChat Worlds SDK 3.10.6 が入ったプロジェクト** で行う（ギミックは UdonSharp を使うため、SDK のないプロジェクトでは検証エラーになる）。仕様は docs/gimmick-v0-spec.md、決定の経緯は docs/gimmick-dsl-study.md §9。
+
+1. `Assets/ProtoLayout/Editor/ProtoGimmickGenerator.cs`、`Assets/ProtoLayout/Definitions/proto-gimmick-room.txt`、`Assets/ProtoLayout/Definitions/vrc-gimmicks.txt` をプロジェクトへ入れる。
+2. コンパイル完了を待つ（エラーが出たら全文を共有）。
+3. 通常の Generator Window で `proto-gimmick-room.txt` を Generate し、Report が次と完全一致することを確認する。
+   - cube 3件、Total objects 3件、renderers 3、distinct materials 3、Overall bounds W 10.00 × H 1.30 × D 6.00・中心 (5.00, 0.65, 3.00)、Warningsなし。
+4. メニュー Tools/ProtoLayout/Gimmick Generator Window を開き、Definition が `vrc-gimmicks.txt` になっていることを確認して Apply する。
+   - 初回は UdonSharp スクリプト（Assets/ProtoLayout/Udon/ProtoToggleInteract.cs）の書き出しのみで終わる場合がある。その場合はコンパイル完了後に再度 Apply する。
+5. レポートに `g1: interact switch1 -> toggle-active lamp (ProtoToggleInteract, ManualSync, synced bool)` と `Gimmicks applied: 1` が出ること。
+6. シーンで switch1 を選択し、Udon Behaviour（ProtoToggleInteract）が付いていて Target に lamp が入っていること。
+7. ClientSim（再生）で switch1 をクリックするたびに lamp が表示／非表示に切り替わること。
+
+同期の最終確認（アップロード後の実機、可能なら2人）は次段階とし、今回は手順7までが合格範囲。
