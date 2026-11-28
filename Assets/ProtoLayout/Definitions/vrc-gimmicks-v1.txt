@@ -1,0 +1,5 @@
+# Gimmick definitions v1 - use with proto-gimmick-room-v1.txt.
+gimmick g2 on=interact src=btn1 target=door1 do=set-active value=off
+gimmick g3 on=trigger src=zone1 target=statue1 do=set-active enter=on exit=off
+gimmick g4 on=interact src=pad1 target=dest1 do=teleport-player
+gimmick g5 on=start target=secret1 do=set-active value=off

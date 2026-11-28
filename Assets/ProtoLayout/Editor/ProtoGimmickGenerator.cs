@@ -10,32 +10,43 @@ using UnityEngine.SceneManagement;
 namespace ProtoLayout.Editor
 {
     /// <summary>
-    /// ProtoLayout Gimmick Generator v0 - text definition -> VRChat gimmick wiring.
+    /// ProtoLayout Gimmick Generator v1 - text definition -> VRChat gimmick wiring.
     /// Plan B (see docs/gimmick-dsl-study.md): separate generator that shares the
     /// conventions of the layout generator (line format, all-errors validation with
     /// line numbers, summary report) but owns the UdonSharp / VRChat SDK semantics.
     ///
     /// Definition format (one gimmick per line), file: vrc-gimmicks.txt
-    ///   gimmick &lt;id&gt; on=interact src=&lt;layoutId&gt; target=&lt;layoutId&gt; do=toggle-active
+    ///   gimmick &lt;id&gt; on=&lt;trigger&gt; src=&lt;layoutId&gt; target=&lt;layoutId&gt; do=&lt;action&gt; [keys]
     ///
-    /// v0 supports exactly one pattern: interact on src toggles target's active
-    /// state, synchronized with a synced bool (ManualSync). src and target are
-    /// layout object ids (resolved via ProtoLayoutMarker.specId, fallback: name).
-    /// src and target must differ: an object that deactivates itself can no
-    /// longer receive Interact to come back.
+    /// v1 patterns:
+    ///   on=interact do=toggle-active                    [init=on|off, default on]
+    ///   on=interact do=set-active value=on|off          [init default: opposite of value]
+    ///   on=trigger  do=set-active enter=on|off|none exit=on|off|none  [init default off]
+    ///   on=interact do=teleport-player                  (target = destination, local only)
+    ///   on=start    do=set-active value=on|off          (no src; baked into the scene, no Udon)
+    ///
+    /// State patterns share the decided sync defaults: ManualSync + a synced bool;
+    /// the actor takes ownership (Networking.SetOwner) before changing the value,
+    /// then RequestSerialization. Late joiners receive the current value.
+    /// src and target must differ for interact/trigger patterns: an object that
+    /// deactivates itself can no longer receive Interact (or trigger exits).
+    /// A src may host several gimmicks, but only one per generated script type.
+    /// Trigger patterns react to the LOCAL player only (avoids every client
+    /// writing the synced state at once); the generator sets src's collider to
+    /// isTrigger (adding a BoxCollider from the renderer bounds when missing).
     ///
     /// This file has NO hard dependency on the VRChat SDK or UdonSharp: all
     /// UdonSharp calls go through reflection, so this generator compiles in any
     /// project and reports a validation error when UdonSharp is unavailable.
-    /// The UdonSharp script (ProtoToggleInteract) is written from the embedded
-    /// template on first Apply, then wiring happens on the next Apply after
-    /// Unity has compiled it (two-step flow, reported in the window).
+    /// The UdonSharp scripts are written from embedded templates on first Apply;
+    /// their UdonSharpProgramAssets are created by the generator as well (a
+    /// script written straight to disk never gets one automatically). Wiring
+    /// happens on a later Apply after compilation (multi-step flow, reported
+    /// in the window).
     /// </summary>
     public class ProtoGimmickGenerator : EditorWindow
     {
-        private const string ScriptAssetPath = "Assets/ProtoLayout/Udon/ProtoToggleInteract.cs";
-        private const string ProgramAssetPath = "Assets/ProtoLayout/Udon/ProtoToggleInteract.asset";
-        private const string ScriptClassName = "ProtoToggleInteract";
+        private const string UdonFolder = "Assets/ProtoLayout/Udon";
 
         private TextAsset _definition;
         private string _report = "";
@@ -55,9 +66,9 @@ namespace ProtoLayout.Editor
 
         private void OnGUI()
         {
-            EditorGUILayout.LabelField("ProtoLayout Gimmick Generator v0 (VRChat / UdonSharp)", EditorStyles.boldLabel);
-            _definition = (TextAsset)EditorGUILayout.ObjectField("Definition (vrc-gimmicks.txt)", _definition, typeof(TextAsset), false);
-            EditorGUILayout.HelpBox("Pattern v0: gimmick <id> on=interact src=<layoutId> target=<layoutId> do=toggle-active\nGenerate the layout first, then Apply. First Apply may only write the UdonSharp script; Apply again after compilation finishes.", MessageType.Info);
+            EditorGUILayout.LabelField("ProtoLayout Gimmick Generator v1 (VRChat / UdonSharp)", EditorStyles.boldLabel);
+            _definition = (TextAsset)EditorGUILayout.ObjectField("Definition (vrc-gimmicks*.txt)", _definition, typeof(TextAsset), false);
+            EditorGUILayout.HelpBox("Patterns v1:\n  gimmick <id> on=interact src=<id> target=<id> do=toggle-active [init=on|off]\n  gimmick <id> on=interact src=<id> target=<id> do=set-active value=on|off [init=on|off]\n  gimmick <id> on=trigger src=<id> target=<id> do=set-active enter=on|off|none exit=on|off|none [init=on|off]\n  gimmick <id> on=interact src=<id> target=<id> do=teleport-player\n  gimmick <id> on=start target=<id> do=set-active value=on|off\nGenerate the layout first, then Apply. First Applies may only write scripts / program assets; Apply again after compilation finishes.", MessageType.Info);
             GUI.enabled = _definition != null;
             if (GUILayout.Button("Apply Gimmicks")) Apply();
             GUI.enabled = true;
@@ -66,14 +77,48 @@ namespace ProtoLayout.Editor
             EditorGUILayout.EndScrollView();
         }
 
+        // ---------- generated script registry ----------
+
+        private class ScriptInfo
+        {
+            public string ClassName;
+            public string Template;
+            public string CsPath { get { return UdonFolder + "/" + ClassName + ".cs"; } }
+            public string AssetPath { get { return UdonFolder + "/" + ClassName + ".asset"; } }
+        }
+
+        private static readonly ScriptInfo[] Scripts =
+        {
+            new ScriptInfo { ClassName = "ProtoToggleInteract", Template = TemplateToggle },
+            new ScriptInfo { ClassName = "ProtoInteractSetActive", Template = TemplateInteractSet },
+            new ScriptInfo { ClassName = "ProtoTriggerSetActive", Template = TemplateTriggerSet },
+            new ScriptInfo { ClassName = "ProtoInteractTeleport", Template = TemplateTeleport },
+        };
+
+        private static ScriptInfo GetScript(string className)
+        {
+            for (int i = 0; i < Scripts.Length; i++)
+                if (Scripts[i].ClassName == className) return Scripts[i];
+            return null;
+        }
+
         // ---------- definition model ----------
 
         private class GimmickDef
         {
             public string Id;
             public int Line;
-            public string Src;
+            public string On;       // interact | trigger | start
+            public string Src;      // null for on=start
             public string Target;
+            public string Do;       // toggle-active | set-active | teleport-player
+            public bool Value;      // set-active
+            public bool EnterValue; // trigger
+            public bool ExitValue;  // trigger
+            public bool UseEnter;
+            public bool UseExit;
+            public bool Init;       // state patterns
+            public string ScriptClass; // null for on=start (scene-baked)
         }
 
         private static List<string> SplitLine(string line)
@@ -96,11 +141,19 @@ namespace ProtoLayout.Editor
             return tokens;
         }
 
+        private static bool TryOnOff(string s, out bool value)
+        {
+            value = false;
+            if (s == "on") { value = true; return true; }
+            if (s == "off") { value = false; return true; }
+            return false;
+        }
+
         private List<GimmickDef> Parse(string text, List<string> errors)
         {
             var defs = new List<GimmickDef>();
             var seenIds = new HashSet<string>();
-            var seenSrc = new HashSet<string>();
+            var seenSrcScript = new HashSet<string>();
             string[] lines = text.Replace("\r\n", "\n").Split('\n');
             for (int li = 0; li < lines.Length; li++)
             {
@@ -125,27 +178,131 @@ namespace ProtoLayout.Editor
                 if (bad) continue;
                 foreach (var key in kv.Keys)
                 {
-                    if (key != "on" && key != "src" && key != "target" && key != "do")
-                        errors.Add("Line " + lineNo + ": unknown key '" + key + "' (v0 keys: on, src, target, do).");
+                    if (key != "on" && key != "src" && key != "target" && key != "do" &&
+                        key != "value" && key != "enter" && key != "exit" && key != "init")
+                        errors.Add("Line " + lineNo + ": unknown key '" + key + "' (v1 keys: on, src, target, do, value, enter, exit, init).");
                 }
                 string on, doAct;
-                if (!kv.TryGetValue("on", out on) || on != "interact")
-                    errors.Add("Line " + lineNo + ": on=interact is required (v0 supports interact only).");
-                if (!kv.TryGetValue("do", out doAct) || doAct != "toggle-active")
-                    errors.Add("Line " + lineNo + ": do=toggle-active is required (v0 supports toggle-active only).");
-                if (!kv.TryGetValue("src", out d.Src) || d.Src.Length == 0)
-                    errors.Add("Line " + lineNo + ": src=<layoutId> is required.");
-                if (!kv.TryGetValue("target", out d.Target) || d.Target.Length == 0)
+                if (!kv.TryGetValue("on", out on)) on = "";
+                if (!kv.TryGetValue("do", out doAct)) doAct = "";
+                d.On = on;
+                d.Do = doAct;
+                kv.TryGetValue("src", out d.Src);
+                kv.TryGetValue("target", out d.Target);
+
+                bool isStart = on == "start";
+                bool isTrigger = on == "trigger";
+                bool isInteract = on == "interact";
+                if (!isStart && !isTrigger && !isInteract)
+                    errors.Add("Line " + lineNo + ": on must be interact, trigger or start.");
+                if (doAct != "toggle-active" && doAct != "set-active" && doAct != "teleport-player")
+                    errors.Add("Line " + lineNo + ": do must be toggle-active, set-active or teleport-player.");
+
+                // target is always required; src is required except for on=start.
+                if (d.Target == null || d.Target.Length == 0)
                     errors.Add("Line " + lineNo + ": target=<layoutId> is required.");
-                if (d.Src != null && d.Src == d.Target)
-                    errors.Add("Line " + lineNo + ": src and target must differ (a deactivated object cannot receive Interact to come back).");
+                if (isStart)
+                {
+                    if (d.Src != null)
+                        errors.Add("Line " + lineNo + ": on=start takes no src.");
+                }
+                else if (d.Src == null || d.Src.Length == 0)
+                    errors.Add("Line " + lineNo + ": src=<layoutId> is required.");
+                if (d.Src != null && d.Target != null && d.Src == d.Target && !isStart)
+                    errors.Add("Line " + lineNo + ": src and target must differ (a deactivated object cannot receive Interact or trigger events to come back).");
+
+                // per-pattern keys
+                string sVal;
+                bool bVal;
+                if (isInteract && doAct == "toggle-active")
+                {
+                    RejectKeys(kv, lineNo, errors, "value", "enter", "exit");
+                    d.ScriptClass = "ProtoToggleInteract";
+                    d.Init = true;
+                    if (kv.TryGetValue("init", out sVal))
+                    {
+                        if (TryOnOff(sVal, out bVal)) d.Init = bVal;
+                        else errors.Add("Line " + lineNo + ": init must be on or off.");
+                    }
+                }
+                else if (isInteract && doAct == "set-active")
+                {
+                    RejectKeys(kv, lineNo, errors, "enter", "exit");
+                    d.ScriptClass = "ProtoInteractSetActive";
+                    if (!kv.TryGetValue("value", out sVal) || !TryOnOff(sVal, out bVal))
+                        errors.Add("Line " + lineNo + ": do=set-active requires value=on|off.");
+                    else d.Value = bVal;
+                    d.Init = !d.Value;
+                    if (kv.TryGetValue("init", out sVal))
+                    {
+                        if (TryOnOff(sVal, out bVal)) d.Init = bVal;
+                        else errors.Add("Line " + lineNo + ": init must be on or off.");
+                    }
+                }
+                else if (isTrigger && doAct == "set-active")
+                {
+                    RejectKeys(kv, lineNo, errors, "value");
+                    d.ScriptClass = "ProtoTriggerSetActive";
+                    d.UseEnter = ParseEnterExit(kv, "enter", lineNo, errors, out d.EnterValue);
+                    d.UseExit = ParseEnterExit(kv, "exit", lineNo, errors, out d.ExitValue);
+                    if (!d.UseEnter && !d.UseExit)
+                        errors.Add("Line " + lineNo + ": on=trigger needs at least one of enter/exit to be on or off (not none).");
+                    d.Init = false;
+                    if (kv.TryGetValue("init", out sVal))
+                    {
+                        if (TryOnOff(sVal, out bVal)) d.Init = bVal;
+                        else errors.Add("Line " + lineNo + ": init must be on or off.");
+                    }
+                }
+                else if (isInteract && doAct == "teleport-player")
+                {
+                    RejectKeys(kv, lineNo, errors, "value", "enter", "exit", "init");
+                    d.ScriptClass = "ProtoInteractTeleport";
+                }
+                else if (isStart && doAct == "set-active")
+                {
+                    RejectKeys(kv, lineNo, errors, "enter", "exit", "init");
+                    d.ScriptClass = null;
+                    if (!kv.TryGetValue("value", out sVal) || !TryOnOff(sVal, out bVal))
+                        errors.Add("Line " + lineNo + ": do=set-active requires value=on|off.");
+                    else d.Value = bVal;
+                }
+                else if (doAct.Length > 0 && (isStart || isTrigger || isInteract))
+                {
+                    errors.Add("Line " + lineNo + ": combination on=" + on + " do=" + doAct + " is not supported in v1.");
+                }
+
                 if (!seenIds.Add(d.Id))
                     errors.Add("Line " + lineNo + ": duplicate gimmick id '" + d.Id + "'.");
-                if (d.Src != null && d.Src.Length > 0 && !seenSrc.Add(d.Src))
-                    errors.Add("Line " + lineNo + ": src '" + d.Src + "' is already used by another gimmick (v0: one gimmick per src).");
+                if (d.ScriptClass != null && d.Src != null && d.Src.Length > 0)
+                {
+                    string key = d.Src + "|" + d.ScriptClass;
+                    if (!seenSrcScript.Add(key))
+                        errors.Add("Line " + lineNo + ": src '" + d.Src + "' already hosts a " + d.ScriptClass + " gimmick (one per script type per src).");
+                }
                 defs.Add(d);
             }
             return defs;
+        }
+
+        private static void RejectKeys(Dictionary<string, string> kv, int lineNo, List<string> errors, params string[] keys)
+        {
+            for (int i = 0; i < keys.Length; i++)
+                if (kv.ContainsKey(keys[i]))
+                    errors.Add("Line " + lineNo + ": key '" + keys[i] + "' is not used by this pattern.");
+        }
+
+        // Returns true when the event is active (value on/off); false for none/missing.
+        private static bool ParseEnterExit(Dictionary<string, string> kv, string key, int lineNo, List<string> errors, out bool value)
+        {
+            value = false;
+            string s;
+            if (!kv.TryGetValue(key, out s)) return false;
+            if (s == "none") return false;
+            bool b;
+            if (TryOnOff(s, out b)) { value = b; return true; }
+            errors.Add("Line " + lineNo + ": " + key + " must be on, off or none.");
+            return false;
         }
 
         // ---------- scene resolution ----------
@@ -276,13 +433,13 @@ namespace ProtoLayout.Editor
         // is empty ("Unable to find valid U# program asset associated with script").
         // So the generator creates the paired asset itself: same folder, same
         // basename, sourceCsScript linked to the script's MonoScript.
-        private bool EnsureProgramAsset(List<string> errors, out bool created)
+        private bool EnsureProgramAsset(ScriptInfo info, List<string> errors, out bool created)
         {
             created = false;
             var paType = FindType("UdonSharp.UdonSharpProgramAsset");
             if (paType == null) { errors.Add("UdonSharp.UdonSharpProgramAsset type was not found."); return false; }
-            var mono = AssetDatabase.LoadAssetAtPath<MonoScript>(ScriptAssetPath);
-            if (mono == null) { errors.Add("MonoScript not found at " + ScriptAssetPath + "."); return false; }
+            var mono = AssetDatabase.LoadAssetAtPath<MonoScript>(info.CsPath);
+            if (mono == null) { errors.Add("MonoScript not found at " + info.CsPath + "."); return false; }
 
             var guids = AssetDatabase.FindAssets("t:" + paType.Name);
             for (int i = 0; i < guids.Length; i++)
@@ -294,7 +451,7 @@ namespace ProtoLayout.Editor
                 var prop = so.FindProperty("sourceCsScript");
                 if (prop != null && prop.objectReferenceValue == mono)
                 {
-                    Debug.Log("[ProtoGimmick] program asset found: " + path);
+                    Debug.Log("[ProtoGimmick] program asset found for " + info.ClassName + ": " + path);
                     return true;
                 }
             }
@@ -304,17 +461,17 @@ namespace ProtoLayout.Editor
             var nprop = nso.FindProperty("sourceCsScript");
             if (nprop == null)
             {
-                errors.Add("UdonSharpProgramAsset has no 'sourceCsScript' property; cannot link the script.");
+                errors.Add("UdonSharpProgramAsset has no 'sourceCsScript' property; cannot link " + info.ClassName + ".");
                 DestroyImmediate(inst);
                 return false;
             }
             nprop.objectReferenceValue = mono;
             nso.ApplyModifiedPropertiesWithoutUndo();
-            AssetDatabase.CreateAsset(inst, ProgramAssetPath);
+            AssetDatabase.CreateAsset(inst, info.AssetPath);
             AssetDatabase.SaveAssets();
             AssetDatabase.Refresh();
             created = true;
-            Debug.Log("[ProtoGimmick] program asset created: " + ProgramAssetPath);
+            Debug.Log("[ProtoGimmick] program asset created: " + info.AssetPath);
             return true;
         }
 
@@ -365,15 +522,23 @@ namespace ProtoLayout.Editor
             DestroyImmediate(proxy);
         }
 
-        // ---------- the UdonSharp template ----------
+        private static bool SetField(Component proxy, Type scriptType, string name, object value, List<string> errors, string gimmickId)
+        {
+            var field = scriptType.GetField(name, BindingFlags.Public | BindingFlags.Instance);
+            if (field == null) { errors.Add(gimmickId + ": field '" + name + "' not found on " + scriptType.Name + "."); return false; }
+            field.SetValue(proxy, value);
+            return true;
+        }
 
-        private const string ScriptTemplate =
+        // ---------- the UdonSharp templates ----------
+
+        private const string TemplateToggle =
 @"using UdonSharp;
 using UnityEngine;
 using VRC.SDKBase;
 using VRC.Udon;
 
-// Generated by ProtoLayout Gimmick Generator v0. Do not edit the generated
+// Generated by ProtoLayout Gimmick Generator. Do not edit the generated
 // wiring by hand; change the definition file (vrc-gimmicks.txt) instead.
 [UdonBehaviourSyncMode(BehaviourSyncMode.Manual)]
 public class ProtoToggleInteract : UdonSharpBehaviour
@@ -408,6 +573,144 @@ public class ProtoToggleInteract : UdonSharpBehaviour
 }
 ";
 
+        private const string TemplateInteractSet =
+@"using UdonSharp;
+using UnityEngine;
+using VRC.SDKBase;
+using VRC.Udon;
+
+// Generated by ProtoLayout Gimmick Generator. Do not edit the generated
+// wiring by hand; change the definition file (vrc-gimmicks.txt) instead.
+[UdonBehaviourSyncMode(BehaviourSyncMode.Manual)]
+public class ProtoInteractSetActive : UdonSharpBehaviour
+{
+    public GameObject target;
+    public bool setToValue = true;
+    public bool initialOn = false;
+
+    [UdonSynced]
+    private bool _stateOn = true;
+
+    private void Start()
+    {
+        if (Networking.IsOwner(gameObject))
+        {
+            _stateOn = initialOn;
+            RequestSerialization();
+        }
+        ApplyState();
+    }
+
+    public override void Interact()
+    {
+        Networking.SetOwner(Networking.LocalPlayer, gameObject);
+        _stateOn = setToValue;
+        ApplyState();
+        RequestSerialization();
+    }
+
+    public override void OnDeserialization()
+    {
+        ApplyState();
+    }
+
+    private void ApplyState()
+    {
+        if (target != null) target.SetActive(_stateOn);
+    }
+}
+";
+
+        private const string TemplateTriggerSet =
+@"using UdonSharp;
+using UnityEngine;
+using VRC.SDKBase;
+using VRC.Udon;
+
+// Generated by ProtoLayout Gimmick Generator. Do not edit the generated
+// wiring by hand; change the definition file (vrc-gimmicks.txt) instead.
+// Reacts to the LOCAL player's enter/exit only, so that not every client
+// writes the synced state at once. src needs a trigger collider (the
+// generator configures it).
+[UdonBehaviourSyncMode(BehaviourSyncMode.Manual)]
+public class ProtoTriggerSetActive : UdonSharpBehaviour
+{
+    public GameObject target;
+    public bool useEnter = true;
+    public bool enterValue = true;
+    public bool useExit = true;
+    public bool exitValue = false;
+    public bool initialOn = false;
+
+    [UdonSynced]
+    private bool _stateOn = true;
+
+    private void Start()
+    {
+        if (Networking.IsOwner(gameObject))
+        {
+            _stateOn = initialOn;
+            RequestSerialization();
+        }
+        ApplyState();
+    }
+
+    public override void OnPlayerTriggerEnter(VRCPlayerApi player)
+    {
+        if (!useEnter) return;
+        if (player == null || Networking.LocalPlayer == null) return;
+        if (player.playerId != Networking.LocalPlayer.playerId) return;
+        Networking.SetOwner(Networking.LocalPlayer, gameObject);
+        _stateOn = enterValue;
+        ApplyState();
+        RequestSerialization();
+    }
+
+    public override void OnPlayerTriggerExit(VRCPlayerApi player)
+    {
+        if (!useExit) return;
+        if (player == null || Networking.LocalPlayer == null) return;
+        if (player.playerId != Networking.LocalPlayer.playerId) return;
+        Networking.SetOwner(Networking.LocalPlayer, gameObject);
+        _stateOn = exitValue;
+        ApplyState();
+        RequestSerialization();
+    }
+
+    public override void OnDeserialization()
+    {
+        ApplyState();
+    }
+
+    private void ApplyState()
+    {
+        if (target != null) target.SetActive(_stateOn);
+    }
+}
+";
+
+        private const string TemplateTeleport =
+@"using UdonSharp;
+using UnityEngine;
+using VRC.SDKBase;
+using VRC.Udon;
+
+// Generated by ProtoLayout Gimmick Generator. Do not edit the generated
+// wiring by hand; change the definition file (vrc-gimmicks.txt) instead.
+// Local only: teleports the player who interacted; nothing is synchronized.
+public class ProtoInteractTeleport : UdonSharpBehaviour
+{
+    public Transform destination;
+
+    public override void Interact()
+    {
+        if (destination == null) return;
+        var lp = Networking.LocalPlayer;
+        if (lp != null) lp.TeleportTo(destination.position, destination.rotation);
+    }
+}
+";
+
         // ---------- apply ----------
 
         private void Apply()
@@ -423,40 +726,70 @@ public class ProtoToggleInteract : UdonSharpBehaviour
             var sceneMap = BuildSceneIdMap();
             foreach (var d in defs)
             {
-                if (!sceneMap.ContainsKey(d.Src))
+                if (d.Src != null && !sceneMap.ContainsKey(d.Src))
                     errors.Add("Line " + d.Line + ": src '" + d.Src + "' was not found in the scene (generate the layout first).");
                 if (!sceneMap.ContainsKey(d.Target))
                     errors.Add("Line " + d.Line + ": target '" + d.Target + "' was not found in the scene (generate the layout first).");
             }
             if (errors.Count > 0) { ShowReport("VALIDATION FAILED - nothing was changed.", errors, null); return; }
 
-            // Two-step flow: make sure the UdonSharp script asset exists and is compiled.
-            if (!File.Exists(ScriptAssetPath))
+            // Scripts needed by this definition set (on=start needs none).
+            var needed = new List<ScriptInfo>();
+            foreach (var d in defs)
             {
-                Directory.CreateDirectory(Path.GetDirectoryName(ScriptAssetPath));
-                File.WriteAllText(ScriptAssetPath, ScriptTemplate);
-                AssetDatabase.Refresh();
-                _report = "STEP 1 DONE: wrote " + ScriptAssetPath + "\nUnity is compiling it (and UdonSharp creates its program asset). Wait for compilation to finish, then press Apply again.";
-                Debug.Log("[ProtoGimmick] " + _report);
-                return;
+                if (d.ScriptClass == null) continue;
+                var info = GetScript(d.ScriptClass);
+                if (info != null && !needed.Contains(info)) needed.Add(info);
             }
-            var scriptType = FindTypeByName(ScriptClassName);
-            if (scriptType == null)
+
+            // Step 1: write missing script files.
+            var missing = new List<ScriptInfo>();
+            foreach (var info in needed)
+                if (!File.Exists(info.CsPath)) missing.Add(info);
+            if (missing.Count > 0)
             {
-                _report = "WAITING: " + ScriptAssetPath + " exists but the type " + ScriptClassName + " is not compiled yet. Wait for compilation, then press Apply again. If this persists, check the Console for UdonSharp errors.";
+                Directory.CreateDirectory(UdonFolder);
+                var names = new List<string>();
+                foreach (var info in missing)
+                {
+                    File.WriteAllText(info.CsPath, info.Template);
+                    names.Add(info.CsPath);
+                }
+                AssetDatabase.Refresh();
+                _report = "STEP 1 DONE: wrote " + string.Join(", ", names.ToArray()) + "\nUnity is compiling them. Wait for compilation to finish, then press Apply again.";
                 Debug.Log("[ProtoGimmick] " + _report);
                 return;
             }
 
-            bool paCreated;
-            if (!EnsureProgramAsset(errors, out paCreated))
+            // Step 2: all needed types compiled?
+            var types = new Dictionary<string, Type>();
+            foreach (var info in needed)
             {
-                ShowReport("APPLY FAILED - program asset could not be prepared.", errors, null);
-                return;
+                var t = FindTypeByName(info.ClassName);
+                if (t == null)
+                {
+                    _report = "WAITING: " + info.CsPath + " exists but the type " + info.ClassName + " is not compiled yet. Wait for compilation, then press Apply again. If this persists, check the Console for UdonSharp errors.";
+                    Debug.Log("[ProtoGimmick] " + _report);
+                    return;
+                }
+                types[info.ClassName] = t;
             }
-            if (paCreated)
+
+            // Step 3: program assets for all needed scripts.
+            bool anyCreated = false;
+            foreach (var info in needed)
             {
-                _report = "STEP 2 DONE: created the U# program asset " + ProgramAssetPath + " (a script written to disk does not get one automatically). Wait for compilation to finish, then press Apply again to wire the gimmicks.";
+                bool created;
+                if (!EnsureProgramAsset(info, errors, out created))
+                {
+                    ShowReport("APPLY FAILED - a program asset could not be prepared.", errors, null);
+                    return;
+                }
+                if (created) anyCreated = true;
+            }
+            if (anyCreated)
+            {
+                _report = "STEP 2 DONE: created the U# program asset(s) (a script written to disk does not get one automatically). Wait for compilation to finish, then press Apply again to wire the gimmicks.";
                 Debug.Log("[ProtoGimmick] " + _report);
                 return;
             }
@@ -467,15 +800,30 @@ public class ProtoToggleInteract : UdonSharpBehaviour
             Undo.SetCurrentGroupName("ProtoLayout Gimmicks");
             foreach (var d in defs)
             {
-                var srcGo = sceneMap[d.Src];
                 var targetGo = sceneMap[d.Target];
+
+                if (d.ScriptClass == null)
+                {
+                    // on=start: bake the initial active state into the scene.
+                    if (targetGo.activeSelf != d.Value)
+                    {
+                        Undo.RecordObject(targetGo, "ProtoLayout Gimmick Initial State");
+                        targetGo.SetActive(d.Value);
+                    }
+                    applied.Add("  " + d.Id + ": start -> set-active " + d.Target + " value=" + OnOff(d.Value) + " (scene-baked, no Udon)");
+                    Debug.Log("[ProtoGimmick] " + d.Id + ": baked active=" + d.Value + " on '" + d.Target + "'.");
+                    continue;
+                }
+
+                var srcGo = sceneMap[d.Src];
+                var scriptType = types[d.ScriptClass];
                 var proxy = srcGo.GetComponent(scriptType);
                 if (proxy != null)
                 {
                     var backing = GetBackingUdonBehaviour(proxy, srcGo);
                     if (!HasProgramSource(backing))
                     {
-                        Debug.Log("[ProtoGimmick] " + d.Id + ": existing behaviour on '" + d.Src + "' has no program source; recreating it.");
+                        Debug.Log("[ProtoGimmick] " + d.Id + ": existing " + d.ScriptClass + " on '" + d.Src + "' has no program source; recreating it.");
                         DestroyProxy(proxy);
                         proxy = null;
                     }
@@ -484,19 +832,98 @@ public class ProtoToggleInteract : UdonSharpBehaviour
                 {
                     proxy = AddProxy(srcGo, scriptType, errors);
                     if (proxy == null) break;
-                    Debug.Log("[ProtoGimmick] " + d.Id + ": added " + ScriptClassName + " to '" + d.Src + "'.");
+                    Debug.Log("[ProtoGimmick] " + d.Id + ": added " + d.ScriptClass + " to '" + d.Src + "'.");
                 }
-                var field = scriptType.GetField("target", BindingFlags.Public | BindingFlags.Instance);
-                if (field == null) { errors.Add(d.Id + ": field 'target' not found on " + ScriptClassName + "."); break; }
-                field.SetValue(proxy, targetGo);
+
+                bool ok = true;
+                string note = "";
+                if (d.ScriptClass == "ProtoToggleInteract")
+                {
+                    ok = SetField(proxy, scriptType, "target", targetGo, errors, d.Id);
+                    BakeInitial(targetGo, d.Init, ref note);
+                    applied.Add("  " + d.Id + ": interact " + d.Src + " -> toggle-active " + d.Target + " init=" + OnOff(d.Init) + " (ProtoToggleInteract, ManualSync, synced bool)" + note);
+                }
+                else if (d.ScriptClass == "ProtoInteractSetActive")
+                {
+                    ok = SetField(proxy, scriptType, "target", targetGo, errors, d.Id)
+                        && SetField(proxy, scriptType, "setToValue", d.Value, errors, d.Id)
+                        && SetField(proxy, scriptType, "initialOn", d.Init, errors, d.Id);
+                    BakeInitial(targetGo, d.Init, ref note);
+                    applied.Add("  " + d.Id + ": interact " + d.Src + " -> set-active " + d.Target + " value=" + OnOff(d.Value) + " init=" + OnOff(d.Init) + " (ProtoInteractSetActive, ManualSync, synced bool)" + note);
+                }
+                else if (d.ScriptClass == "ProtoTriggerSetActive")
+                {
+                    ok = SetField(proxy, scriptType, "target", targetGo, errors, d.Id)
+                        && SetField(proxy, scriptType, "useEnter", d.UseEnter, errors, d.Id)
+                        && SetField(proxy, scriptType, "enterValue", d.EnterValue, errors, d.Id)
+                        && SetField(proxy, scriptType, "useExit", d.UseExit, errors, d.Id)
+                        && SetField(proxy, scriptType, "exitValue", d.ExitValue, errors, d.Id)
+                        && SetField(proxy, scriptType, "initialOn", d.Init, errors, d.Id);
+                    BakeInitial(targetGo, d.Init, ref note);
+                    note += EnsureTriggerCollider(srcGo);
+                    applied.Add("  " + d.Id + ": trigger " + d.Src + " -> set-active " + d.Target + " enter=" + EnterExit(d.UseEnter, d.EnterValue) + " exit=" + EnterExit(d.UseExit, d.ExitValue) + " init=" + OnOff(d.Init) + " (ProtoTriggerSetActive, ManualSync, synced bool)" + note);
+                }
+                else if (d.ScriptClass == "ProtoInteractTeleport")
+                {
+                    ok = SetField(proxy, scriptType, "destination", targetGo.transform, errors, d.Id);
+                    applied.Add("  " + d.Id + ": interact " + d.Src + " -> teleport-player " + d.Target + " (ProtoInteractTeleport, local only)");
+                }
+                if (!ok) break;
                 if (!ApplyProxyModifications(proxy, errors)) break;
-                Debug.Log("[ProtoGimmick] " + d.Id + ": wired target='" + d.Target + "' on src='" + d.Src + "'.");
-                applied.Add("  " + d.Id + ": interact " + d.Src + " -> toggle-active " + d.Target + " (" + ScriptClassName + ", ManualSync, synced bool)");
+                Debug.Log("[ProtoGimmick] " + d.Id + ": wired on src='" + d.Src + "' (" + d.ScriptClass + ").");
             }
             Undo.CollapseUndoOperations(group);
             if (errors.Count > 0) { ShowReport("APPLY FAILED partway. Applied so far: " + applied.Count, errors, applied); return; }
             EditorSceneManager.MarkSceneDirty(SceneManager.GetActiveScene());
             ShowReport("APPLIED from " + AssetDatabase.GetAssetPath(_definition), null, applied);
+        }
+
+        private static string OnOff(bool b) { return b ? "on" : "off"; }
+
+        private static string EnterExit(bool use, bool value)
+        {
+            if (!use) return "none";
+            return value ? "on" : "off";
+        }
+
+        // Bake the initial active state into the scene so the pre-sync view
+        // (and ClientSim) matches the synced initial value.
+        private static void BakeInitial(GameObject targetGo, bool init, ref string note)
+        {
+            if (targetGo.activeSelf != init)
+            {
+                Undo.RecordObject(targetGo, "ProtoLayout Gimmick Initial State");
+                targetGo.SetActive(init);
+                note += " [initial state baked: " + OnOff(init) + "]";
+            }
+        }
+
+        // src of a trigger pattern needs a trigger collider. Returns a report
+        // note when something was changed.
+        private static string EnsureTriggerCollider(GameObject srcGo)
+        {
+            var col = srcGo.GetComponent<Collider>();
+            if (col != null)
+            {
+                if (!col.isTrigger)
+                {
+                    Undo.RecordObject(col, "ProtoLayout Gimmick Trigger Collider");
+                    col.isTrigger = true;
+                    return " [collider on src set to trigger]";
+                }
+                return "";
+            }
+            var renderer = srcGo.GetComponent<Renderer>();
+            var box = Undo.AddComponent<BoxCollider>(srcGo);
+            box.isTrigger = true;
+            if (renderer != null)
+            {
+                var wb = renderer.bounds;
+                box.center = srcGo.transform.InverseTransformPoint(wb.center);
+                var size = srcGo.transform.InverseTransformVector(wb.size);
+                box.size = new Vector3(Mathf.Abs(size.x), Mathf.Abs(size.y), Mathf.Abs(size.z));
+            }
+            return " [trigger BoxCollider added to src]";
         }
 
         private void ShowReport(string header, List<string> errors, List<string> applied)

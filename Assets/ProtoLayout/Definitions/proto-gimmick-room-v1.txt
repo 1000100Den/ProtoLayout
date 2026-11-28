@@ -1,0 +1,9 @@
+# Layout for the gimmick v1 patterns: one room, four pattern targets.
+cube floor at=5,0,3 size=10,0.1,6 mat=floor
+cube btn1 at=1,0.1,1 size=0.6,0.4,0.6 mat=interact
+cube door1 at=5,0.1,5.5 size=2,1.2,0.3 mat=prop
+cube zone1 at=8,0.1,3 size=2,1.2,2 mat=prop
+cube statue1 at=8,0.1,3 size=0.6,1,0.6 mat=prop
+cube pad1 at=2,0.1,5 size=1,0.05,1 mat=interact
+cube dest1 at=9,0.1,1 size=1,0.05,1 mat=prop
+cube secret1 at=3,0.1,3 size=0.5,0.5,0.5 mat=prop

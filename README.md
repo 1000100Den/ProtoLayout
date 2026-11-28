@@ -95,3 +95,31 @@ v1第1弾（2026-11-28）：変数＋式と相対配置 rel= を追加。v1第2�
 7. ClientSim（再生）で switch1 をクリックするたびに lamp が表示／非表示に切り替わること。
 
 同期の最終確認（アップロード後の実機、可能なら2人）は次段階とし、今回は手順7までが合格範囲。
+
+---
+
+# ギミック生成器 v1（語彙拡張）の検証手順
+
+前提：Worlds SDK 3.10.6 入りのプロジェクトで、配置生成器一式が入っていること。仕様は docs/gimmick-v1-spec.md。
+
+## 手順
+1. GitHub の main から次の5ファイルを取得し、プロジェクトの同じ相対パスへ配置する。
+   - `Assets/ProtoLayout/Editor/ProtoGimmickGenerator.cs`（差し替え）
+   - `Assets/ProtoLayout/Definitions/proto-gimmick-room-v1.txt`（新規）
+   - `Assets/ProtoLayout/Definitions/vrc-gimmicks-v1.txt`（新規）
+   - docs 2件は任意（`docs/gimmick-v1-spec.md`、`README.md`）
+2. Unity のコンパイルが終わるまで待つ。エラーが出たら、エラー全文を共有する。
+3. 配置の生成：Layout Generator Window で `proto-gimmick-room-v1.txt` を選び Generate。レポートが期待値と一致すること。
+   - 期待値：cube 8、Total 8、renderers 8、materials 3、外形 W 10.00 × H 1.30 × D 6.00、中心 (5.00, 0.65, 3.00)、Warnings なし
+4. 回帰確認：Gimmick Generator Window で従来の `vrc-gimmicks.txt` を選び Apply し、g1 のレポート行が従来通り出て、ClientSim で lamp が切り替わること（v0 資産が壊れていないことの確認）。
+5. v1 の Apply：Gimmick Generator Window の Definition を `vrc-gimmicks-v1.txt` に切り替えて Apply。初回は「STEP 1 DONE」（スクリプト3種の書き出し）、次に「STEP 2 DONE」（プログラムアセット作成）が出る場合がある。その都度コンパイル完了を待って Apply を押し直す。
+6. レポートが期待値と一致すること（docs/gimmick-v1-spec.md §5 の4行＋「Gimmicks applied: 4」）。特に g3 行末の注記2つ（initial state baked: off／collider on src set to trigger）を確認する。
+7. ヒエラルキーで btn1／zone1／pad1 をそれぞれ選択し、Udon Behaviour の Program Source が入っていること、フィールド（Target／Destination 等）が入っていること、選択時に Console エラーが出ないことを確認する。secret1 は Udon が付かず、非表示（inactive）になっていること。
+8. ClientSim で確認する。
+   - secret1 が最初から見えない
+   - btn1 を押すと door1 が消え、もう一度押しても戻らない
+   - zone1（statue1 のある区画）に入ると statue1 が現れ、出ると消える
+   - pad1 を押すと dest1（右手前のマーカー）の位置へ移動する
+
+## 合格範囲
+手順8まで。同期の実機確認は保留中のため今回は含まない。不具合時は、期待値と実測値の対比（レポート全文）と、エラーがある場合はログ本文を共有する。
