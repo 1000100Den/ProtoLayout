@@ -139,3 +139,11 @@ v1の第2弾はグリッド一括配置とする（2026-11-28に本人が決定�
 - フォントはプロジェクト内の TMP フォントアセットから解決する（LiberationSans SDF を優先）。フォントアセットが無いプロジェクトでは行番号付き検証エラー。付与はリフレクション経由で生成器は TMP 非依存。
 - 役割マテリアルは適用しない（TMP フォントのマテリアルを使う）。レポートの distinct materials にはフォントマテリアルが1つ数えられる。
 - 生成時に ForceMeshUpdate を呼び、レポートの外形が実際の文字メッシュで測れるようにしている。
+
+## 14. vmirror タイプ（VRC_MirrorReflection、v2、コンポーネント対応 第1群）
+- 形式：`vmirror <id> at=x,y,z [size=w,h] [rotY/rotX/rotZ] [col=on]`（配置側の `mirror` コピー操作と名前が衝突するため vmirror とした）
+- Quad に Unlit/Texture マテリアル（ミラーは第1マテリアルの _MainTex へ反射を書き込む。公式ドキュメント準拠）を付け、VRC_MirrorReflection を付与する。オブジェクトは Water レイヤーに置く（SDK プレハブの慣例。Water はミラー内に描画されない）。
+- at= は鏡面の足元中心、size 既定は (2, 1.5)。解像度等の品質設定はコンポーネント既定のまま。Reflect Layers は全レイヤー（-1）を明示する。
+- コライダーは既定で付けない（表面オブジェクト扱い）。col=on で Quad の MeshCollider を残す。
+- Worlds SDK が無いプロジェクトでは行番号付き検証エラー。付与はリフレクション経由。
+- 鏡面の向き（Quad の表側）は §13 の text と同様、検証で確定してから本節へ追記する。

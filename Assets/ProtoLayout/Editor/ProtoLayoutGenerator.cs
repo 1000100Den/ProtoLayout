@@ -27,6 +27,7 @@ namespace ProtoLayout.Editor
     ///   stairs &lt;id&gt; at=x,y,z size=w,h,d steps=n [sides=on|off] [rotY=deg] [mat=name] [col=on|off]  (ProBuilder package required)
     ///   door   &lt;id&gt; at=x,y,z size=w,h,d [ledge=f] [leg=f] [rotY=deg] [mat=name] [col=on|off]  (ProBuilder package required)
     ///   text   &lt;id&gt; at=x,y,z text="..." [rect=w,h] [fs=fontSize] [align=left|center|right] [rotY=deg]  (TextMesh Pro; readable from the -Z side)
+    ///   vmirror &lt;id&gt; at=x,y,z [size=w,h] [rotY=deg]  (VRChat mirror: VRC_MirrorReflection on a quad; Worlds SDK required)
     ///   human  &lt;id&gt; at=x,y,z [h=height] [rotY=deg]
     ///   spawn  &lt;id&gt; at=x,y,z [rotY=deg]
     ///   note   text="free text"
@@ -449,7 +450,7 @@ namespace ProtoLayout.Editor
 
         // ---------- validation ----------
 
-        private static readonly string[] KnownTypes = { "cube", "cyl", "sphere", "prefab", "array", "grid", "mirror", "arc", "human", "spawn", "note", "stairs", "door", "text" };
+        private static readonly string[] KnownTypes = { "cube", "cyl", "sphere", "prefab", "array", "grid", "mirror", "arc", "human", "spawn", "note", "stairs", "door", "text", "vmirror" };
 
         private void ValidateAndExpand(List<Def> defs, List<string> errors)
         {
@@ -809,6 +810,14 @@ namespace ProtoLayout.Editor
                     if (d.Kv.ContainsKey("fs") && GetFloat(d, "fs", 0f, errors) <= 0f)
                         errors.Add("Line " + d.Line + ": fs (font size) must be > 0.");
                 }
+                if (d.Type == "vmirror")
+                {
+                    if (FindSdkType("VRC.SDK3.Components.VRCMirrorReflection") == null)
+                        errors.Add("Line " + d.Line + ": type 'vmirror' requires the VRChat Worlds SDK (VRC_MirrorReflection not found).");
+                    var sizeErrors = new List<string>();
+                    GetSize2(d, sizeErrors);
+                    for (int si = 0; si < sizeErrors.Count; si++) errors.Add(sizeErrors[si]);
+                }
                 if (d.Type == "prefab")
                 {
                     string path = GetStr(d, "path", "");
@@ -858,6 +867,7 @@ namespace ProtoLayout.Editor
                 case "door": return "wall";
                 case "spawn": return "spawn";
                 case "text": return "";
+                case "vmirror": return "";
                 default: return "";
             }
         }
@@ -1046,6 +1056,61 @@ namespace ProtoLayout.Editor
             parts.Add(kinematic ? "Rigidbody (kinematic)" : "Rigidbody");
             _sdkNotes.Add("  " + d.Id + ": " + string.Join(", ", parts.ToArray()));
             Debug.Log("[ProtoLayout] SDK components on '" + d.Id + "': " + string.Join(", ", parts.ToArray()));
+        }
+
+        private Vector2 GetSize2(Def d, List<string> errors)
+        {
+            string s;
+            if (!d.Kv.TryGetValue("size", out s)) return new Vector2(2f, 1.5f);
+            var parts = s.Split(',');
+            if (parts.Length != 2)
+            {
+                errors.Add("Line " + d.Line + ": size for this type must be w,h (got '" + s + "').");
+                return new Vector2(2f, 1.5f);
+            }
+            float w, h;
+            bool okW = TryEvalExpr(parts[0], d.Line, errors, out w);
+            bool okH = TryEvalExpr(parts[1], d.Line, errors, out h);
+            if (!okW || !okH || w <= 0f || h <= 0f)
+            {
+                errors.Add("Line " + d.Line + ": size values must be positive numbers (got '" + s + "').");
+                return new Vector2(2f, 1.5f);
+            }
+            return new Vector2(w, h);
+        }
+
+        // VRChat mirror: a quad with an Unlit/Texture material (the mirror
+        // component writes the reflection into _MainTex of the first material)
+        // plus VRC_MirrorReflection, on the Water layer (the SDK prefab's
+        // convention; Water is never rendered inside mirrors). Resolution and
+        // other quality settings stay at the component defaults.
+        private GameObject BuildMirror(Def d, Vector3 at, Quaternion rotation, bool colOn, List<string> warnings)
+        {
+            var errors = new List<string>();
+            var mirrorType = FindSdkType("VRC.SDK3.Components.VRCMirrorReflection");
+            if (mirrorType == null) { warnings.Add(d.Id + ": VRC_MirrorReflection not available."); return null; }
+            var size = GetSize2(d, errors);
+            var go = GameObject.CreatePrimitive(PrimitiveType.Quad);
+            go.name = d.Id;
+            go.transform.position = at + new Vector3(0f, size.y * 0.5f, 0f);
+            go.transform.rotation = rotation;
+            go.transform.localScale = new Vector3(size.x, size.y, 1f);
+            if (!colOn) RemoveCollider(go);
+            var shader = Shader.Find("Unlit/Texture");
+            if (shader == null) shader = Shader.Find("Standard");
+            var rend = go.GetComponent<MeshRenderer>();
+            if (rend != null && shader != null)
+            {
+                var m = new Material(shader);
+                m.name = "ProtoMirror";
+                rend.sharedMaterial = m;
+            }
+            var comp = go.AddComponent(mirrorType);
+            SetProp(comp, "m_ReflectLayers", new LayerMask { value = -1 });
+            int water = LayerMask.NameToLayer("Water");
+            if (water >= 0) go.layer = water;
+            _sdkNotes.Add("  " + d.Id + ": VRCMirrorReflection");
+            return go;
         }
 
         // ---------- TextMesh Pro bridge (reflection; no hard dependency) ----------
@@ -1423,6 +1488,12 @@ namespace ProtoLayout.Editor
                 case "text":
                 {
                     go = BuildText(d, at, rotation, warnings);
+                    break;
+                }
+                case "vmirror":
+                {
+                    bool mirrorCol = GetStr(d, "col", "off") == "on";
+                    go = BuildMirror(d, at, rotation, mirrorCol, warnings);
                     break;
                 }
                 case "stairs":

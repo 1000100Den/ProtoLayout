@@ -1,0 +1,7 @@
+# Mirror (vmirror) sample: a freestanding mirror in the middle of the room,
+# a block on the +Z side and a human on the -Z side, so the verification can
+# tell which side of the quad shows the reflection.
+cube floor at=5,0,3 size=10,0.1,6 mat=floor
+cube block at=3,0.1,4.5 size=1,1,1 mat=interact
+human person at=7,0,1.5
+vmirror mirror1 at=5,0.5,3 size=2,1.6

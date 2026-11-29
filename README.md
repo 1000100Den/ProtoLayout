@@ -225,3 +225,27 @@ v1第1弾（2026-11-28）：変数＋式と相対配置 rel= を追加。v1第2�
 
 ## 合格範囲
 手順6まで。不具合時は、期待値と実測値の対比（レポート全文）と、エラーがある場合はログ本文を共有する。特に materials の数がずれた場合は、その内訳（どのマテリアルが数えられたか）を切り分けるため、レポート全文を共有する。
+
+---
+
+# vmirror タイプ（VRC_MirrorReflection）の検証手順
+
+前提：Worlds SDK 3.10.6 プロジェクト。仕様は docs/v1-spec.md §14。
+
+## 手順
+1. GitHub の main から次のファイルを取得し、プロジェクトの同じ相対パスへ配置する。
+   - `Assets/ProtoLayout/Editor/ProtoLayoutGenerator.cs`（差し替え）
+   - `Assets/ProtoLayout/Definitions/proto-mirror.txt`（新規）
+   - docs は任意（`docs/v1-spec.md`、`README.md`）
+2. Unity のコンパイルが終わるまで待つ。エラーが出たら、エラー全文を共有する。
+3. 回帰確認：`proto-room.txt` を Generate し、レポートが従来の期待値と完全一致すること。
+4. `proto-mirror.txt` を Generate し、レポートが期待値と一致すること。
+   - 期待値：cube 2／human 1／vmirror 1、Total 4、renderers 5、materials 4（floor／interact／human／鏡マテリアル）、外形 W 10.00 × H 2.10 × D 6.00、中心 (5.00, 1.05, 3.00)、Warnings なし
+   - レポート末尾に「SDK components:」節があり、`mirror1: VRCMirrorReflection` の行があること
+5. mirror1 を選択し、VRC_MirrorReflection コンポーネントが付いていること、オブジェクトのレイヤーが Water であることを確認する。
+6. ClientSim に入り、鏡の周りを歩いて次を確認する。
+   - 鏡のどちらの側から反射が見えるか（-Z 側＝person がいる側／+Z 側＝block がある側）
+   - 反射に person や block、部屋が映っているか
+
+## 合格範囲
+手順6まで。鏡面の向きはこの検証で確定する（映る側が想定と逆だった場合は、サンプルの rotY と仕様書の記述を直す）。不具合時は、期待値と実測値の対比（レポート全文）と、エラーがある場合はログ本文を共有する。
