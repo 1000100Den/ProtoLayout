@@ -176,3 +176,27 @@ v1第1弾（2026-11-28）：変数＋式と相対配置 rel= を追加。v1第2�
 
 ## 合格範囲
 手順6まで。ObjectSync の複数人での同期確認は、保留中の同期確認と合わせて今回は含まない。不具合時は、期待値と実測値の対比（レポート全文）と、エラーがある場合はログ本文を共有する。
+
+---
+
+# Station パターン（do=use-station）の検証手順
+
+前提：Worlds SDK 3.10.6 入りのプロジェクト。仕様は docs/gimmick-v2-spec.md。
+
+## 手順
+1. GitHub の main から次のファイルを取得し、プロジェクトの同じ相対パスへ配置する。
+   - `Assets/ProtoLayout/Editor/ProtoGimmickGenerator.cs`（差し替え）
+   - `Assets/ProtoLayout/Definitions/proto-station-room.txt`（新規）
+   - `Assets/ProtoLayout/Definitions/vrc-gimmicks-station.txt`（新規）
+   - docs は任意（`docs/gimmick-v2-spec.md`、`README.md`）
+2. Unity のコンパイルが終わるまで待つ。エラーが出たら、エラー全文を共有する。
+3. 配置の生成：Layout Generator Window で `proto-station-room.txt` を選び Generate。レポートが期待値と一致すること。
+   - 期待値：cube 4、Total 4、renderers 4、materials 3、外形 W 10.00 × H 1.10 × D 6.00、中心 (5.00, 0.55, 3.00)、Warnings なし
+4. 回帰確認：Gimmick Generator Window で従来の `vrc-gimmicks.txt` を Apply し、g1 のレポート行と ClientSim の lamp 切替が従来通りであること。
+5. Station の Apply：Definition を `vrc-gimmicks-station.txt` に切り替えて Apply。初回は「STEP 1 DONE」（ProtoStationInteract の書き出し）、次に「STEP 2 DONE」（プログラムアセット作成）が出る場合がある。その都度コンパイル完了を待って Apply を押し直す。
+6. レポートが期待値と一致すること（`g6: interact chair1 -> use-station (ProtoStationInteract + VRCStation)` と「Gimmicks applied: 1」）。
+7. ヒエラルキーで chair1 を選択し、VRC_Station コンポーネントが付いていること（Station Enter／Exit Player Location に chair1 自身が入っていること）、Udon Behaviour の Program Source が入り、Station フィールドにその VRC_Station が入っていることを確認する。選択時に Console エラーが出ないことも確認する。
+8. ClientSim で chair1 をクリックし、座れることを確認する。移動またはジャンプで立てることも確認する。
+
+## 合格範囲
+手順8まで。不具合時は、期待値と実測値の対比（レポート全文）と、エラーがある場合はログ本文を共有する。

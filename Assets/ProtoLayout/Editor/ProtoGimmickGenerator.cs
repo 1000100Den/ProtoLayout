@@ -68,7 +68,7 @@ namespace ProtoLayout.Editor
         {
             EditorGUILayout.LabelField("ProtoLayout Gimmick Generator v1 (VRChat / UdonSharp)", EditorStyles.boldLabel);
             _definition = (TextAsset)EditorGUILayout.ObjectField("Definition (vrc-gimmicks*.txt)", _definition, typeof(TextAsset), false);
-            EditorGUILayout.HelpBox("Patterns v1:\n  gimmick <id> on=interact src=<id> target=<id> do=toggle-active [init=on|off]\n  gimmick <id> on=interact src=<id> target=<id> do=set-active value=on|off [init=on|off]\n  gimmick <id> on=trigger src=<id> target=<id> do=set-active enter=on|off|none exit=on|off|none [init=on|off]\n  gimmick <id> on=interact src=<id> target=<id> do=teleport-player\n  gimmick <id> on=start target=<id> do=set-active value=on|off\nGenerate the layout first, then Apply. First Applies may only write scripts / program assets; Apply again after compilation finishes.", MessageType.Info);
+            EditorGUILayout.HelpBox("Patterns v1:\n  gimmick <id> on=interact src=<id> target=<id> do=toggle-active [init=on|off]\n  gimmick <id> on=interact src=<id> target=<id> do=set-active value=on|off [init=on|off]\n  gimmick <id> on=trigger src=<id> target=<id> do=set-active enter=on|off|none exit=on|off|none [init=on|off]\n  gimmick <id> on=interact src=<id> target=<id> do=teleport-player\n  gimmick <id> on=interact src=<id> do=use-station [mobility=mobile|immobilize|vehicle]\n  gimmick <id> on=start target=<id> do=set-active value=on|off\nGenerate the layout first, then Apply. First Applies may only write scripts / program assets; Apply again after compilation finishes.", MessageType.Info);
             GUI.enabled = _definition != null;
             if (GUILayout.Button("Apply Gimmicks")) Apply();
             GUI.enabled = true;
@@ -93,6 +93,7 @@ namespace ProtoLayout.Editor
             new ScriptInfo { ClassName = "ProtoInteractSetActive", Template = TemplateInteractSet },
             new ScriptInfo { ClassName = "ProtoTriggerSetActive", Template = TemplateTriggerSet },
             new ScriptInfo { ClassName = "ProtoInteractTeleport", Template = TemplateTeleport },
+            new ScriptInfo { ClassName = "ProtoStationInteract", Template = TemplateStation },
         };
 
         private static ScriptInfo GetScript(string className)
@@ -118,6 +119,7 @@ namespace ProtoLayout.Editor
             public bool UseEnter;
             public bool UseExit;
             public bool Init;       // state patterns
+            public string Mobility; // use-station only: mobile | immobilize | vehicle (null = component default)
             public string ScriptClass; // null for on=start (scene-baked)
         }
 
@@ -179,8 +181,8 @@ namespace ProtoLayout.Editor
                 foreach (var key in kv.Keys)
                 {
                     if (key != "on" && key != "src" && key != "target" && key != "do" &&
-                        key != "value" && key != "enter" && key != "exit" && key != "init")
-                        errors.Add("Line " + lineNo + ": unknown key '" + key + "' (v1 keys: on, src, target, do, value, enter, exit, init).");
+                        key != "value" && key != "enter" && key != "exit" && key != "init" && key != "mobility")
+                        errors.Add("Line " + lineNo + ": unknown key '" + key + "' (keys: on, src, target, do, value, enter, exit, init, mobility).");
                 }
                 string on, doAct;
                 if (!kv.TryGetValue("on", out on)) on = "";
@@ -195,11 +197,11 @@ namespace ProtoLayout.Editor
                 bool isInteract = on == "interact";
                 if (!isStart && !isTrigger && !isInteract)
                     errors.Add("Line " + lineNo + ": on must be interact, trigger or start.");
-                if (doAct != "toggle-active" && doAct != "set-active" && doAct != "teleport-player")
-                    errors.Add("Line " + lineNo + ": do must be toggle-active, set-active or teleport-player.");
+                if (doAct != "toggle-active" && doAct != "set-active" && doAct != "teleport-player" && doAct != "use-station")
+                    errors.Add("Line " + lineNo + ": do must be toggle-active, set-active, teleport-player or use-station.");
 
-                // target is always required; src is required except for on=start.
-                if (d.Target == null || d.Target.Length == 0)
+                // target is required except for do=use-station; src is required except for on=start.
+                if (doAct != "use-station" && (d.Target == null || d.Target.Length == 0))
                     errors.Add("Line " + lineNo + ": target=<layoutId> is required.");
                 if (isStart)
                 {
@@ -216,7 +218,7 @@ namespace ProtoLayout.Editor
                 bool bVal;
                 if (isInteract && doAct == "toggle-active")
                 {
-                    RejectKeys(kv, lineNo, errors, "value", "enter", "exit");
+                    RejectKeys(kv, lineNo, errors, "value", "enter", "exit", "mobility");
                     d.ScriptClass = "ProtoToggleInteract";
                     d.Init = true;
                     if (kv.TryGetValue("init", out sVal))
@@ -227,7 +229,7 @@ namespace ProtoLayout.Editor
                 }
                 else if (isInteract && doAct == "set-active")
                 {
-                    RejectKeys(kv, lineNo, errors, "enter", "exit");
+                    RejectKeys(kv, lineNo, errors, "enter", "exit", "mobility");
                     d.ScriptClass = "ProtoInteractSetActive";
                     if (!kv.TryGetValue("value", out sVal) || !TryOnOff(sVal, out bVal))
                         errors.Add("Line " + lineNo + ": do=set-active requires value=on|off.");
@@ -241,7 +243,7 @@ namespace ProtoLayout.Editor
                 }
                 else if (isTrigger && doAct == "set-active")
                 {
-                    RejectKeys(kv, lineNo, errors, "value");
+                    RejectKeys(kv, lineNo, errors, "value", "mobility");
                     d.ScriptClass = "ProtoTriggerSetActive";
                     d.UseEnter = ParseEnterExit(kv, "enter", lineNo, errors, out d.EnterValue);
                     d.UseExit = ParseEnterExit(kv, "exit", lineNo, errors, out d.ExitValue);
@@ -256,16 +258,29 @@ namespace ProtoLayout.Editor
                 }
                 else if (isInteract && doAct == "teleport-player")
                 {
-                    RejectKeys(kv, lineNo, errors, "value", "enter", "exit", "init");
+                    RejectKeys(kv, lineNo, errors, "value", "enter", "exit", "init", "mobility");
                     d.ScriptClass = "ProtoInteractTeleport";
                 }
                 else if (isStart && doAct == "set-active")
                 {
-                    RejectKeys(kv, lineNo, errors, "enter", "exit", "init");
+                    RejectKeys(kv, lineNo, errors, "enter", "exit", "init", "mobility");
                     d.ScriptClass = null;
                     if (!kv.TryGetValue("value", out sVal) || !TryOnOff(sVal, out bVal))
                         errors.Add("Line " + lineNo + ": do=set-active requires value=on|off.");
                     else d.Value = bVal;
+                }
+                else if (isInteract && doAct == "use-station")
+                {
+                    RejectKeys(kv, lineNo, errors, "value", "enter", "exit", "init");
+                    if (d.Target != null)
+                        errors.Add("Line " + lineNo + ": do=use-station takes no target (the station is src itself).");
+                    d.ScriptClass = "ProtoStationInteract";
+                    string mob;
+                    if (kv.TryGetValue("mobility", out mob))
+                    {
+                        if (mob == "mobile" || mob == "immobilize" || mob == "vehicle") d.Mobility = mob;
+                        else errors.Add("Line " + lineNo + ": mobility must be mobile, immobilize or vehicle.");
+                    }
                 }
                 else if (doAct.Length > 0 && (isStart || isTrigger || isInteract))
                 {
@@ -530,6 +545,36 @@ namespace ProtoLayout.Editor
             return true;
         }
 
+        private static bool SetStationMember(Component station, string name, object value)
+        {
+            var t = station.GetType();
+            var pr = t.GetProperty(name, BindingFlags.Public | BindingFlags.Instance);
+            if (pr != null && pr.CanWrite) { pr.SetValue(station, value, null); return true; }
+            var fl = t.GetField(name, BindingFlags.Public | BindingFlags.Instance);
+            if (fl != null) { fl.SetValue(station, value); return true; }
+            Debug.Log("[ProtoGimmick] station member '" + name + "' not found; left at the component default.");
+            return false;
+        }
+
+        private static bool SetStationMobility(Component station, string enumName)
+        {
+            var t = station.GetType();
+            var pr = t.GetProperty("PlayerMobility", BindingFlags.Public | BindingFlags.Instance);
+            if (pr != null && pr.CanWrite && pr.PropertyType.IsEnum)
+            {
+                pr.SetValue(station, Enum.Parse(pr.PropertyType, enumName), null);
+                return true;
+            }
+            var fl = t.GetField("PlayerMobility", BindingFlags.Public | BindingFlags.Instance);
+            if (fl != null && fl.FieldType.IsEnum)
+            {
+                fl.SetValue(station, Enum.Parse(fl.FieldType, enumName));
+                return true;
+            }
+            Debug.Log("[ProtoGimmick] station PlayerMobility member not found; left at the component default.");
+            return false;
+        }
+
         // ---------- the UdonSharp templates ----------
 
         private const string TemplateToggle =
@@ -711,6 +756,48 @@ public class ProtoInteractTeleport : UdonSharpBehaviour
 }
 ";
 
+        private const string TemplateStation =
+@"using UdonSharp;
+using UnityEngine;
+using VRC.SDK3.Components;
+using VRC.SDKBase;
+using VRC.Udon;
+
+// Generated by ProtoLayout Gimmick Generator. Do not edit the generated
+// wiring by hand; change the definition file (vrc-gimmicks.txt) instead.
+// Local interaction only: VRChat itself synchronizes station occupancy.
+// Interact seats the local player; interacting again (while seated here)
+// exits. The standard exit (move / jump) also works unless the station
+// component is set to disable it.
+public class ProtoStationInteract : UdonSharpBehaviour
+{
+    public VRCStation station;
+
+    private bool _seatedHere;
+
+    public override void Interact()
+    {
+        if (station == null) return;
+        var lp = Networking.LocalPlayer;
+        if (lp == null) return;
+        if (_seatedHere) station.ExitStation(lp);
+        else station.UseStation(lp);
+    }
+
+    public override void OnStationEntered(VRCPlayerApi player)
+    {
+        if (player == null || Networking.LocalPlayer == null) return;
+        if (player.playerId == Networking.LocalPlayer.playerId) _seatedHere = true;
+    }
+
+    public override void OnStationExited(VRCPlayerApi player)
+    {
+        if (player == null || Networking.LocalPlayer == null) return;
+        if (player.playerId == Networking.LocalPlayer.playerId) _seatedHere = false;
+    }
+}
+";
+
         // ---------- apply ----------
 
         private void Apply()
@@ -728,8 +815,10 @@ public class ProtoInteractTeleport : UdonSharpBehaviour
             {
                 if (d.Src != null && !sceneMap.ContainsKey(d.Src))
                     errors.Add("Line " + d.Line + ": src '" + d.Src + "' was not found in the scene (generate the layout first).");
-                if (!sceneMap.ContainsKey(d.Target))
+                if (d.Target != null && !sceneMap.ContainsKey(d.Target))
                     errors.Add("Line " + d.Line + ": target '" + d.Target + "' was not found in the scene (generate the layout first).");
+                if (d.ScriptClass == "ProtoStationInteract" && FindType("VRC.SDK3.Components.VRCStation") == null)
+                    errors.Add("Line " + d.Line + ": do=use-station requires the VRChat Worlds SDK (VRC_Station was not found).");
             }
             if (errors.Count > 0) { ShowReport("VALIDATION FAILED - nothing was changed.", errors, null); return; }
 
@@ -800,7 +889,7 @@ public class ProtoInteractTeleport : UdonSharpBehaviour
             Undo.SetCurrentGroupName("ProtoLayout Gimmicks");
             foreach (var d in defs)
             {
-                var targetGo = sceneMap[d.Target];
+                var targetGo = d.Target != null ? sceneMap[d.Target] : null;
 
                 if (d.ScriptClass == null)
                 {
@@ -867,6 +956,31 @@ public class ProtoInteractTeleport : UdonSharpBehaviour
                 {
                     ok = SetField(proxy, scriptType, "destination", targetGo.transform, errors, d.Id);
                     applied.Add("  " + d.Id + ": interact " + d.Src + " -> teleport-player " + d.Target + " (ProtoInteractTeleport, local only)");
+                }
+                else if (d.ScriptClass == "ProtoStationInteract")
+                {
+                    var stationType = FindType("VRC.SDK3.Components.VRCStation");
+                    var station = stationType != null ? srcGo.GetComponent(stationType) : null;
+                    if (station == null && stationType != null)
+                    {
+                        station = Undo.AddComponent(srcGo, stationType);
+                        Debug.Log("[ProtoGimmick] " + d.Id + ": added VRCStation to '" + d.Src + "'.");
+                    }
+                    if (station == null)
+                    {
+                        errors.Add(d.Id + ": VRCStation component could not be prepared.");
+                        break;
+                    }
+                    SetStationMember(station, "stationEnterPlayerLocation", srcGo.transform);
+                    SetStationMember(station, "stationExitPlayerLocation", srcGo.transform);
+                    string mobNote = "";
+                    if (d.Mobility != null)
+                    {
+                        string enumName = d.Mobility == "mobile" ? "Mobile" : (d.Mobility == "vehicle" ? "ImmobilizeForVehicle" : "Immobilize");
+                        if (SetStationMobility(station, enumName)) mobNote = " mobility=" + d.Mobility;
+                    }
+                    ok = SetField(proxy, scriptType, "station", station, errors, d.Id);
+                    applied.Add("  " + d.Id + ": interact " + d.Src + " -> use-station (ProtoStationInteract + VRCStation)" + mobNote);
                 }
                 if (!ok) break;
                 if (!ApplyProxyModifications(proxy, errors)) break;

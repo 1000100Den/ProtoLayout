@@ -1,0 +1,2 @@
+# Station pattern - use with proto-station-room.txt.
+gimmick g6 on=interact src=chair1 do=use-station
