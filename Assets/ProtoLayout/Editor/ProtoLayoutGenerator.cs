@@ -1118,7 +1118,7 @@ namespace ProtoLayout.Editor
                         var df = GetProp(settings, "defaultFontAsset");
                         if (df != null)
                         {
-                            _tmpFontCache = df;
+                            _tmpFontCache = df as UnityEngine.Object;
                             _tmpDiag = diag.ToString();
                             return _tmpFontCache;
                         }
