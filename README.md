@@ -148,3 +148,31 @@ v1第1弾（2026-11-28）：変数＋式と相対配置 rel= を追加。v1第2�
 
 ## 合格範囲
 手順5まで。不具合時は、期待値と実測値の対比（レポート全文）と、エラーがある場合はログ本文を共有する。
+
+---
+
+# SDK 修飾キー（pickup / osync）の検証手順
+
+前提：Worlds SDK 3.10.6 入りのプロジェクト。仕様は docs/v1-spec.md §12。
+
+## 手順
+1. GitHub の main から次のファイルを取得し、プロジェクトの同じ相対パスへ配置する。
+   - `Assets/ProtoLayout/Editor/ProtoLayoutGenerator.cs`（差し替え）
+   - `Assets/ProtoLayout/Definitions/proto-pickup.txt`（新規）
+   - docs は任意（`docs/v1-spec.md`、`README.md`、`docs/components-study.md`）
+2. Unity のコンパイルが終わるまで待つ。エラーが出たら、エラー全文を共有する。
+3. 回帰確認：`proto-room.txt` を Generate し、レポートが従来の期待値と完全一致すること（SDK components 節が出ないことも含む）。
+4. `proto-pickup.txt` を Generate し、レポートが期待値と一致すること。
+   - 期待値：cube 4／sphere 1、Total 5、renderers 5、materials 3、外形 W 10.00 × H 1.20 × D 6.00、中心 (5.00, 0.60, 3.00)、Warnings なし
+   - 続けて SDK components 節に次の3行が出ること
+     - `ball: VRCPickup, VRCObjectSync, Rigidbody`
+     - `cube1: VRCPickup, Rigidbody`
+     - `pin: VRCPickup, VRCObjectSync, Rigidbody (kinematic)`
+5. ヒエラルキーで ball／cube1／pin を選択し、Inspector に VRC_Pickup（pin と ball は VRC_ObjectSync も）と Rigidbody が付いていること、pin の Rigidbody が Is Kinematic 有効であることを確認する。ball に SphereCollider が付いていることも確認する（sphere は通常コライダーを外す生成のため、pickup 用に補われている）。
+6. ClientSim で確認する。
+   - ball を掴んで動かせる。離すと落ちる
+   - cube1 も掴める
+   - pin は掴めるが、離しても空中で落ちない（kinematic）
+
+## 合格範囲
+手順6まで。ObjectSync の複数人での同期確認は、保留中の同期確認と合わせて今回は含まない。不具合時は、期待値と実測値の対比（レポート全文）と、エラーがある場合はログ本文を共有する。

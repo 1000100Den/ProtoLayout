@@ -9,7 +9,7 @@ using UnityEngine.SceneManagement;
 namespace ProtoLayout.Editor
 {
     /// <summary>
-    /// ProtoLayout v1 - text definition -> placeholder scenery generator.
+    /// ProtoLayout v2 - text definition -> placeholder scenery generator.
     /// Definition format (one object per line):
     ///   cube   &lt;id&gt; at=x,y,z size=w,h,d [rotY=deg] [mat=name] [col=on|off]
     ///   cyl    &lt;id&gt; at=x,y,z r=radius h=height [rotY=deg] [mat=name] [col=on|off]
@@ -20,6 +20,9 @@ namespace ProtoLayout.Editor
     ///   mirror &lt;srcId&gt; axis=x|z plane=f        (one mirrored copy: srcId_m; position and rotY are mirrored, geometry is not flipped)
     ///   arc    &lt;srcId&gt; center=x,y,z radius=f (step=deg | n=count) [from=deg] [to=deg] [face=center|out|tangent|none]  (copies: srcId_a1 .. srcId_aN)
     ///   any object type may add rotX=deg / rotZ=deg (rotation about the object's center, combined with rotY).
+    ///   SDK modifiers (VRChat Worlds SDK project only, attached via reflection):
+    ///   pickup=on adds a Rigidbody + VRC_Pickup; osync=on adds VRC_ObjectSync (Rigidbody too);
+    ///   kinematic=on makes that Rigidbody kinematic. Copies inherit these keys from their source.
     ///   stairs &lt;id&gt; at=x,y,z size=w,h,d steps=n [sides=on|off] [rotY=deg] [mat=name] [col=on|off]  (ProBuilder package required)
     ///   door   &lt;id&gt; at=x,y,z size=w,h,d [ledge=f] [leg=f] [rotY=deg] [mat=name] [col=on|off]  (ProBuilder package required)
     ///   human  &lt;id&gt; at=x,y,z [h=height] [rotY=deg]
@@ -34,6 +37,7 @@ namespace ProtoLayout.Editor
     {
         private TextAsset _definition;
         private ProtoMaterialRegistry _registry;
+        private readonly List<string> _sdkNotes = new List<string>();
         private string _report = "";
         private Vector2 _reportScroll;
 
@@ -774,6 +778,26 @@ namespace ProtoLayout.Editor
                     else if (AssetDatabase.LoadAssetAtPath<GameObject>(path) == null)
                         errors.Add("Line " + d.Line + ": prefab not found at '" + path + "'.");
                 }
+                string pickupKey = GetStr(d, "pickup", "off");
+                string osyncKey = GetStr(d, "osync", "off");
+                string kinKey = GetStr(d, "kinematic", "off");
+                if (pickupKey != "on" && pickupKey != "off")
+                    errors.Add("Line " + d.Line + ": pickup must be on or off (got '" + pickupKey + "').");
+                if (osyncKey != "on" && osyncKey != "off")
+                    errors.Add("Line " + d.Line + ": osync must be on or off (got '" + osyncKey + "').");
+                if (kinKey != "on" && kinKey != "off")
+                    errors.Add("Line " + d.Line + ": kinematic must be on or off (got '" + kinKey + "').");
+                if (pickupKey == "on" || osyncKey == "on")
+                {
+                    if (d.Type == "human" || d.Type == "spawn")
+                        errors.Add("Line " + d.Line + ": pickup/osync are not supported for human/spawn.");
+                    if (pickupKey == "on" && FindSdkType("VRC.SDK3.Components.VRCPickup") == null)
+                        errors.Add("Line " + d.Line + ": pickup=on requires the VRChat Worlds SDK (VRC_Pickup was not found).");
+                    if (osyncKey == "on" && FindSdkType("VRC.SDK3.Components.VRCObjectSync") == null)
+                        errors.Add("Line " + d.Line + ": osync=on requires the VRChat Worlds SDK (VRC_ObjectSync was not found).");
+                    if (GetStr(d, "col", "on") == "off" && d.Type != "sphere")
+                        errors.Add("Line " + d.Line + ": pickup/osync require a collider (col=off is not allowed).");
+                }
                 string matKey = GetStr(d, "mat", DefaultMatFor(d.Type));
                 if (matKey.Length > 0 && _registry != null && !_registry.Contains(matKey))
                     errors.Add("Line " + d.Line + ": material '" + matKey + "' is not in the registry.");
@@ -821,6 +845,7 @@ namespace ProtoLayout.Editor
             if (_definition == null) { _report = "ERROR: No definition file selected."; return; }
             if (_registry == null) { _report = "ERROR: No material registry selected. Run 'Create Default Materials and Registry' first."; return; }
 
+            _sdkNotes.Clear();
             var errors = new List<string>();
             var defs = Parse(_definition.text, errors);
             ValidateAndExpand(defs, errors);
@@ -889,6 +914,11 @@ namespace ProtoLayout.Editor
             int totalCount = 0;
             foreach (var kv in counts) { lines.Add("  " + kv.Key + ": " + kv.Value); totalCount += kv.Value; }
             lines.Add("Total objects: " + totalCount + ", renderers: " + rendererCount + ", distinct materials: " + materialSet.Count);
+            if (_sdkNotes.Count > 0)
+            {
+                lines.Add("SDK components:");
+                for (int i = 0; i < _sdkNotes.Count; i++) lines.Add(_sdkNotes[i]);
+            }
             if (hasBounds)
                 lines.Add("Overall bounds (m): W " + total.size.x.ToString("0.00", CultureInfo.InvariantCulture) +
                           " x H " + total.size.y.ToString("0.00", CultureInfo.InvariantCulture) +
@@ -921,6 +951,59 @@ namespace ProtoLayout.Editor
         {
             var col = go.GetComponent<Collider>();
             if (col != null) DestroyImmediate(col);
+        }
+
+        // ---------- VRChat SDK bridge (reflection; no hard dependency on the SDK) ----------
+
+        private static System.Type FindSdkType(string fullName)
+        {
+            foreach (var asm in System.AppDomain.CurrentDomain.GetAssemblies())
+            {
+                try
+                {
+                    var t = asm.GetType(fullName);
+                    if (t != null) return t;
+                }
+                catch { }
+            }
+            return null;
+        }
+
+        // Attaches the SDK components requested by pickup=/osync= (plus the
+        // Rigidbody both of them need). Runs at generation time; the components
+        // become part of the generated object, so re-generation stays idempotent.
+        private void ApplySdkModifiers(GameObject go, Def d)
+        {
+            bool pickup = GetStr(d, "pickup", "off") == "on";
+            bool osync = GetStr(d, "osync", "off") == "on";
+            if (!pickup && !osync) return;
+            bool kinematic = GetStr(d, "kinematic", "off") == "on";
+
+            if (go.GetComponent<Collider>() == null)
+            {
+                if (d.Type == "sphere") go.AddComponent<SphereCollider>();
+                else go.AddComponent<BoxCollider>();
+            }
+            var rb = go.GetComponent<Rigidbody>();
+            if (rb == null) rb = go.AddComponent<Rigidbody>();
+            rb.isKinematic = kinematic;
+
+            var parts = new List<string>();
+            if (pickup)
+            {
+                var t = FindSdkType("VRC.SDK3.Components.VRCPickup");
+                if (t != null && go.GetComponent(t) == null) go.AddComponent(t);
+                parts.Add("VRCPickup");
+            }
+            if (osync)
+            {
+                var t = FindSdkType("VRC.SDK3.Components.VRCObjectSync");
+                if (t != null && go.GetComponent(t) == null) go.AddComponent(t);
+                parts.Add("VRCObjectSync");
+            }
+            parts.Add(kinematic ? "Rigidbody (kinematic)" : "Rigidbody");
+            _sdkNotes.Add("  " + d.Id + ": " + string.Join(", ", parts.ToArray()));
+            Debug.Log("[ProtoLayout] SDK components on '" + d.Id + "': " + string.Join(", ", parts.ToArray()));
         }
 
         // ---------- ProBuilder bridge (reflection; no hard dependency on the package) ----------
@@ -1136,6 +1219,7 @@ namespace ProtoLayout.Editor
                     break;
                 }
             }
+            if (go != null) ApplySdkModifiers(go, d);
             return go;
         }
 

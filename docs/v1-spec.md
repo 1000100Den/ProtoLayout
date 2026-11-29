@@ -122,3 +122,10 @@ v1の第2弾はグリッド一括配置とする（2026-11-28に本人が決定�
 ## 11. 回転の拡張（v2）
 - 全種別に `rotX=<deg>`／`rotZ=<deg>` を追加。回転はオブジェクトの中心を軸とし、rotY と合成される（Quaternion.Euler(rotX, rotY, rotZ)）。at= は従来通り「回転前の中心を at + (0, size.y/2, 0) に置く」規約のままで、傾斜後の接地は保証しない（レポートの外形と below-floor 警告で確認する）。
 - array／grid に `stepRotY=<deg>` を追加。array はコピー c（1始まり）ごとに rotY = 元 rotY + stepRotY*c。grid は列 gx ごとに rotY = 元 rotY + stepRotY*gx（行方向は同じ回転が繰り返される）。
+
+## 12. SDK 修飾キー：pickup / osync / kinematic（v2、配置側コンポーネント対応 第1弾）
+- 任意のオブジェクト行（human/spawn/note を除く）に付けられる修飾キー。コピー（array/grid/mirror/arc）は元のキーを継承する。
+- `pickup=on`：Rigidbody と VRC_Pickup を付ける。`osync=on`：Rigidbody と VRC_ObjectSync を付ける。`kinematic=on`：その Rigidbody を kinematic にする（既定 off＝重力で落ちる）。
+- 前提：VRChat Worlds SDK 入りのプロジェクトでのみ有効（SDK が無い環境では行番号付き検証エラー）。付与はリフレクション経由で、配置生成器自体は SDK 非依存のまま。Collider が無いオブジェクト（sphere 等）には形状に合った Collider を補う。col=off との併用は不可（sphere を除く）。
+- レポートに「SDK components:」節が追加され、対象オブジェクトと付いたコンポーネントが列挙される。
+- コンポーネントのプロパティ（Pickup の proximity、AutoHold 等）は既定値のまま。キー化は必要になった時点で検討する。
