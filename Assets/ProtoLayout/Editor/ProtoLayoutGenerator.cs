@@ -29,6 +29,7 @@ namespace ProtoLayout.Editor
     ///   door   &lt;id&gt; at=x,y,z size=w,h,d [ledge=f] [leg=f] [rotY=deg] [mat=name] [col=on|off]  (ProBuilder package required)
     ///   text   &lt;id&gt; at=x,y,z text="..." [rect=w,h] [fs=fontSize] [align=left|center|right] [rotY=deg]  (TextMesh Pro; readable from the -Z side)
     ///   vmirror &lt;id&gt; at=x,y,z [size=w,h] [rotY=deg]  (VRChat mirror: VRC_MirrorReflection on a quad; reflects toward -Z at rotY=0; Worlds SDK required)
+    ///   pedestal &lt;id&gt; at=x,y,z avatar=avtr_... [rotY=deg]  (VRC_AvatarPedestal on a cylinder base; Worlds SDK required)
     ///   human  &lt;id&gt; at=x,y,z [h=height] [rotY=deg]
     ///   spawn  &lt;id&gt; at=x,y,z [rotY=deg]
     ///   note   text="free text"
@@ -452,7 +453,7 @@ namespace ProtoLayout.Editor
 
         // ---------- validation ----------
 
-        private static readonly string[] KnownTypes = { "cube", "cyl", "sphere", "prefab", "array", "grid", "mirror", "arc", "human", "spawn", "note", "stairs", "door", "text", "vmirror" };
+        private static readonly string[] KnownTypes = { "cube", "cyl", "sphere", "prefab", "array", "grid", "mirror", "arc", "human", "spawn", "note", "stairs", "door", "text", "vmirror", "pedestal" };
 
         private void ValidateAndExpand(List<Def> defs, List<string> errors)
         {
@@ -842,6 +843,16 @@ namespace ProtoLayout.Editor
                         }
                     }
                 }
+                if (d.Type == "pedestal")
+                {
+                    string av = GetStr(d, "avatar", "");
+                    if (av.Length == 0)
+                        errors.Add("Line " + d.Line + ": pedestal requires avatar=avtr_... (the avatar blueprint ID).");
+                    else if (!av.StartsWith("avtr_"))
+                        errors.Add("Line " + d.Line + ": avatar must be a blueprint ID starting with 'avtr_' (got '" + av + "').");
+                    if (FindSdkType("VRC.SDK3.Components.VRCAvatarPedestal") == null)
+                        errors.Add("Line " + d.Line + ": type 'pedestal' requires the VRChat Worlds SDK (VRCAvatarPedestal not found).");
+                }
                 if (d.Type == "prefab")
                 {
                     string path = GetStr(d, "path", "");
@@ -892,6 +903,7 @@ namespace ProtoLayout.Editor
                 case "spawn": return "spawn";
                 case "text": return "";
                 case "vmirror": return "";
+                case "pedestal": return "prop";
                 default: return "";
             }
         }
@@ -1555,6 +1567,34 @@ namespace ProtoLayout.Editor
                     arrow.transform.localScale = new Vector3(0.12f, 0.02f, 0.4f);
                     RemoveCollider(arrow);
                     ApplyMat(go, mat);
+                    break;
+                }
+                case "pedestal":
+                {
+                    go = new GameObject(d.Id);
+                    go.transform.position = at;
+                    go.transform.rotation = rotation;
+                    var baseCyl = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+                    baseCyl.name = d.Id + "_base";
+                    baseCyl.transform.SetParent(go.transform, false);
+                    baseCyl.transform.localPosition = new Vector3(0f, 0.06f, 0f);
+                    baseCyl.transform.localScale = new Vector3(0.9f, 0.06f, 0.9f);
+                    if (!colOn) RemoveCollider(baseCyl);
+                    var place = new GameObject(d.Id + "_place");
+                    place.transform.SetParent(go.transform, false);
+                    place.transform.localPosition = new Vector3(0f, 0.12f, 0f);
+                    ApplyMat(go, mat);
+                    var pedType = FindSdkType("VRC.SDK3.Components.VRCAvatarPedestal");
+                    if (pedType != null)
+                    {
+                        var comp = go.AddComponent(pedType);
+                        SetProp(comp, "blueprintId", GetStr(d, "avatar", ""));
+                        SetProp(comp, "Placement", place.transform);
+                        SetProp(comp, "ChangeAvatarsOnUse", true);
+                        var backId = GetProp(comp, "blueprintId") as string;
+                        var backPlace = GetProp(comp, "Placement") as Transform;
+                        _sdkNotes.Add("  " + d.Id + ": VRCAvatarPedestal (blueprintId=" + (backId ?? "?") + ", placement=" + (backPlace != null ? backPlace.name : "?") + ")");
+                    }
                     break;
                 }
                 case "text":

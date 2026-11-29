@@ -163,3 +163,11 @@ v1の第2弾はグリッド一括配置とする（2026-11-28に本人が決定�
 - ctag=／cradius=／cheight= は csend=on が無いと検証エラー。Worlds SDK が無い環境では csend=on が行番号付き検証エラー。
 - レポートの「SDK components:」節には、コンポーネントから読み戻した実測値（tags／shape／radius）を出す。
 - Contact Receiver は対象外（アバター側のコンポーネントであり、ワールド側の配置プロトタイピングには Sender が対応する。検討時の判断通り）。
+
+## 17. pedestal タイプ（VRC_AvatarPedestal、v2、コンポーネント対応 第2群）
+- 形式：`pedestal <id> at=x,y,z avatar=avtr_... [rotY/rotX/rotZ] [col=on|off]`
+- 円柱の台座（半径 0.45m、高さ 0.12m、役割マテリアル prop）の上にアバターを表示する台。生成物は「台座シリンダー（<id>_base）＋ 配置点（<id>_place、台座上面）」の子を持つルートオブジェクトで、ルートに VRC_AvatarPedestal を付与する。
+- avatar= はアバターのブループリント ID（avtr_ で始まること。検証エラーで弾く）。Placement には配置点を自動で割り当て、ChangeAvatarsOnUse は true にする。Scale はコンポーネント既定のまま。
+- レポートの「SDK components:」節には、読み戻した blueprintId と placement 名を出す。
+- インタラクトでアバターに着替える動作は、SDK 例のように SetAvatarUse を呼ぶ Udon が別途必要で、本タイプの範囲外（表示とコンポーネント設定まで）。必要になればギミック側のパターンとして別途検討する。
+- Worlds SDK が無いプロジェクトでは行番号付き検証エラー。付与はリフレクション経由。
