@@ -15,8 +15,11 @@ namespace ProtoLayout.Editor
     ///   cyl    &lt;id&gt; at=x,y,z r=radius h=height [rotY=deg] [mat=name] [col=on|off]
     ///   sphere &lt;id&gt; at=x,y,z r=radius [mat=name]
     ///   prefab &lt;id&gt; path=Assets/.../X.prefab at=x,y,z [rotY=deg] [scale=s]
-    ///   array  &lt;srcId&gt; step=x,y,z n=count        (additional copies: srcId_2 .. srcId_(n+1))
-    ///   grid   &lt;srcId&gt; stepX=x,y,z nx=cols stepZ=x,y,z nz=rows  (copies: srcId_g&lt;col&gt;_&lt;row&gt;, 1-based; cell 1_1 is the source itself)
+    ///   array  &lt;srcId&gt; step=x,y,z n=count [stepRotY=deg]        (additional copies: srcId_2 .. srcId_(n+1))
+    ///   grid   &lt;srcId&gt; stepX=x,y,z nx=cols stepZ=x,y,z nz=rows [stepRotY=deg per column]  (copies: srcId_g&lt;col&gt;_&lt;row&gt;, 1-based; cell 1_1 is the source itself)
+    ///   mirror &lt;srcId&gt; axis=x|z plane=f        (one mirrored copy: srcId_m; position and rotY are mirrored, geometry is not flipped)
+    ///   arc    &lt;srcId&gt; center=x,y,z radius=f (step=deg | n=count) [from=deg] [to=deg] [face=center|out|tangent|none]  (copies: srcId_a1 .. srcId_aN)
+    ///   any object type may add rotX=deg / rotZ=deg (rotation about the object's center, combined with rotY).
     ///   stairs &lt;id&gt; at=x,y,z size=w,h,d steps=n [sides=on|off] [rotY=deg] [mat=name] [col=on|off]  (ProBuilder package required)
     ///   door   &lt;id&gt; at=x,y,z size=w,h,d [ledge=f] [leg=f] [rotY=deg] [mat=name] [col=on|off]  (ProBuilder package required)
     ///   human  &lt;id&gt; at=x,y,z [h=height] [rotY=deg]
@@ -419,7 +422,7 @@ namespace ProtoLayout.Editor
 
         // ---------- validation ----------
 
-        private static readonly string[] KnownTypes = { "cube", "cyl", "sphere", "prefab", "array", "grid", "human", "spawn", "note", "stairs", "door" };
+        private static readonly string[] KnownTypes = { "cube", "cyl", "sphere", "prefab", "array", "grid", "mirror", "arc", "human", "spawn", "note", "stairs", "door" };
 
         private void ValidateAndExpand(List<Def> defs, List<string> errors)
         {
@@ -468,12 +471,16 @@ namespace ProtoLayout.Editor
                         continue;
                     }
                     var srcAt = GetVec3(src, "at", Vector3.zero, errors);
+                    float srcRotY = GetFloat(src, "rotY", 0f, errors);
+                    float stepRotY = GetFloat(d, "stepRotY", 0f, errors);
                     for (int c = 1; c <= n; c++)
                     {
                         var copy = new Def { Type = src.Type, Id = src.Id + "_" + (c + 1), Line = d.Line };
                         foreach (var kv in src.Kv) copy.Kv[kv.Key] = kv.Value;
                         var at = srcAt + step * c;
                         copy.Kv["at"] = FormatVec3(at);
+                        float copyRotY = srcRotY + stepRotY * c;
+                        copy.Kv["rotY"] = copyRotY.ToString(CultureInfo.InvariantCulture);
                         if (!ids.Add(copy.Id))
                         {
                             errors.Add("Line " + d.Line + ": duplicate id '" + copy.Id + "' (from array).");
@@ -481,7 +488,7 @@ namespace ProtoLayout.Editor
                         }
                         byId[copy.Id] = copy;
                         resolvedAt[copy.Id] = at;
-                        rotYById[copy.Id] = GetFloat(src, "rotY", 0f, errors);
+                        rotYById[copy.Id] = copyRotY;
                         expanded.Add(copy);
                     }
                     continue;
@@ -507,6 +514,7 @@ namespace ProtoLayout.Editor
                     }
                     var stepX = GetVec3(d, "stepX", new Vector3(1f, 0f, 0f), errors);
                     var stepZ = GetVec3(d, "stepZ", new Vector3(0f, 0f, 1f), errors);
+                    float gridStepRotY = GetFloat(d, "stepRotY", 0f, errors);
                     int nx = Mathf.RoundToInt(GetFloat(d, "nx", 0f, errors));
                     int nz = Mathf.RoundToInt(GetFloat(d, "nz", 0f, errors));
                     if (nx < 1 || nz < 1 || nx > 100 || nz > 100 || nx * nz > 400)
@@ -525,6 +533,8 @@ namespace ProtoLayout.Editor
                             foreach (var kv in src.Kv) copy.Kv[kv.Key] = kv.Value;
                             var at = srcAt + stepX * gx + stepZ * gz;
                             copy.Kv["at"] = FormatVec3(at);
+                            float copyRotY = srcRotY + gridStepRotY * gx;
+                            copy.Kv["rotY"] = copyRotY.ToString(CultureInfo.InvariantCulture);
                             if (!ids.Add(copy.Id))
                             {
                                 errors.Add("Line " + d.Line + ": duplicate id '" + copy.Id + "' (from grid).");
@@ -532,9 +542,175 @@ namespace ProtoLayout.Editor
                             }
                             byId[copy.Id] = copy;
                             resolvedAt[copy.Id] = at;
-                            rotYById[copy.Id] = srcRotY;
+                            rotYById[copy.Id] = copyRotY;
                             expanded.Add(copy);
                         }
+                    }
+                    continue;
+                }
+
+                if (d.Type == "mirror")
+                {
+                    if (d.Kv.ContainsKey("rel"))
+                    {
+                        errors.Add("Line " + d.Line + ": mirror does not support rel=.");
+                        continue;
+                    }
+                    Def src;
+                    if (!byId.TryGetValue(d.Id, out src))
+                    {
+                        errors.Add("Line " + d.Line + ": mirror source '" + d.Id + "' is not defined above this line.");
+                        continue;
+                    }
+                    if (src.Type == "human" || src.Type == "spawn")
+                    {
+                        errors.Add("Line " + d.Line + ": mirror source must be cube/cyl/sphere/prefab/stairs/door.");
+                        continue;
+                    }
+                    if (Mathf.Abs(GetFloat(src, "rotX", 0f, errors)) > 0.0001f || Mathf.Abs(GetFloat(src, "rotZ", 0f, errors)) > 0.0001f)
+                    {
+                        errors.Add("Line " + d.Line + ": mirror source must not have rotX/rotZ (reflection of tilted objects is not supported).");
+                        continue;
+                    }
+                    string axis = GetStr(d, "axis", "x");
+                    if (axis != "x" && axis != "z")
+                    {
+                        errors.Add("Line " + d.Line + ": mirror axis must be x or z (got '" + axis + "').");
+                        continue;
+                    }
+                    if (!d.Kv.ContainsKey("plane"))
+                    {
+                        errors.Add("Line " + d.Line + ": mirror requires plane=<coordinate of the mirror plane>.");
+                        continue;
+                    }
+                    float plane = GetFloat(d, "plane", 0f, errors);
+                    var srcAt = resolvedAt[d.Id];
+                    float srcRotY = rotYById[d.Id];
+                    var copy = new Def { Type = src.Type, Id = src.Id + "_m", Line = d.Line };
+                    foreach (var kv in src.Kv) copy.Kv[kv.Key] = kv.Value;
+                    Vector3 at;
+                    float copyRotY;
+                    if (axis == "x")
+                    {
+                        at = new Vector3(2f * plane - srcAt.x, srcAt.y, srcAt.z);
+                        copyRotY = -srcRotY;
+                    }
+                    else
+                    {
+                        at = new Vector3(srcAt.x, srcAt.y, 2f * plane - srcAt.z);
+                        copyRotY = 180f - srcRotY;
+                    }
+                    copy.Kv["at"] = FormatVec3(at);
+                    copy.Kv["rotY"] = copyRotY.ToString(CultureInfo.InvariantCulture);
+                    if (!ids.Add(copy.Id))
+                    {
+                        errors.Add("Line " + d.Line + ": duplicate id '" + copy.Id + "' (from mirror).");
+                        continue;
+                    }
+                    byId[copy.Id] = copy;
+                    resolvedAt[copy.Id] = at;
+                    rotYById[copy.Id] = copyRotY;
+                    expanded.Add(copy);
+                    continue;
+                }
+
+                if (d.Type == "arc")
+                {
+                    if (d.Kv.ContainsKey("rel"))
+                    {
+                        errors.Add("Line " + d.Line + ": arc does not support rel=.");
+                        continue;
+                    }
+                    Def src;
+                    if (!byId.TryGetValue(d.Id, out src))
+                    {
+                        errors.Add("Line " + d.Line + ": arc source '" + d.Id + "' is not defined above this line.");
+                        continue;
+                    }
+                    if (src.Type == "human" || src.Type == "spawn")
+                    {
+                        errors.Add("Line " + d.Line + ": arc source must be cube/cyl/sphere/prefab/stairs/door.");
+                        continue;
+                    }
+                    if (!d.Kv.ContainsKey("center") || !d.Kv.ContainsKey("radius"))
+                    {
+                        errors.Add("Line " + d.Line + ": arc requires center=x,y,z and radius=<m>.");
+                        continue;
+                    }
+                    bool hasStep = d.Kv.ContainsKey("step");
+                    bool hasN = d.Kv.ContainsKey("n");
+                    if (hasStep == hasN)
+                    {
+                        errors.Add("Line " + d.Line + ": arc requires exactly one of step=<deg> or n=<count>.");
+                        continue;
+                    }
+                    var center = GetVec3(d, "center", Vector3.zero, errors);
+                    float radius = GetFloat(d, "radius", 0f, errors);
+                    float fromDeg = GetFloat(d, "from", 0f, errors);
+                    float toDeg = GetFloat(d, "to", 360f, errors);
+                    string face = GetStr(d, "face", "center");
+                    if (face != "center" && face != "out" && face != "tangent" && face != "none")
+                    {
+                        errors.Add("Line " + d.Line + ": arc face must be center, out, tangent or none (got '" + face + "').");
+                        continue;
+                    }
+                    if (radius <= 0f)
+                    {
+                        errors.Add("Line " + d.Line + ": arc radius must be > 0.");
+                        continue;
+                    }
+                    var angles = new List<float>();
+                    if (hasN)
+                    {
+                        int n = Mathf.RoundToInt(GetFloat(d, "n", 0f, errors));
+                        if (n < 1 || n > 400)
+                        {
+                            errors.Add("Line " + d.Line + ": arc n must be 1..400 (got " + n + ").");
+                            continue;
+                        }
+                        for (int k = 0; k < n; k++)
+                            angles.Add(n == 1 ? fromDeg : fromDeg + (toDeg - fromDeg) * k / (n - 1));
+                    }
+                    else
+                    {
+                        float stepDeg = GetFloat(d, "step", 0f, errors);
+                        if (stepDeg <= 0f || toDeg < fromDeg)
+                        {
+                            errors.Add("Line " + d.Line + ": arc step mode requires step > 0 and to >= from.");
+                            continue;
+                        }
+                        int count = Mathf.FloorToInt((toDeg - fromDeg) / stepDeg + 0.0001f) + 1;
+                        if (count > 400)
+                        {
+                            errors.Add("Line " + d.Line + ": arc would create " + count + " copies (limit 400).");
+                            continue;
+                        }
+                        for (int k = 0; k < count; k++)
+                            angles.Add(fromDeg + stepDeg * k);
+                    }
+                    float srcRotY = rotYById[d.Id];
+                    for (int k = 0; k < angles.Count; k++)
+                    {
+                        float a = angles[k];
+                        float rad = a * Mathf.Deg2Rad;
+                        var at = new Vector3(center.x + radius * Mathf.Sin(rad), center.y, center.z + radius * Mathf.Cos(rad));
+                        float copyRotY = srcRotY;
+                        if (face == "center") copyRotY = a + 180f;
+                        else if (face == "out") copyRotY = a;
+                        else if (face == "tangent") copyRotY = a + 90f;
+                        var copy = new Def { Type = src.Type, Id = src.Id + "_a" + (k + 1), Line = d.Line };
+                        foreach (var kv in src.Kv) copy.Kv[kv.Key] = kv.Value;
+                        copy.Kv["at"] = FormatVec3(at);
+                        copy.Kv["rotY"] = copyRotY.ToString(CultureInfo.InvariantCulture);
+                        if (!ids.Add(copy.Id))
+                        {
+                            errors.Add("Line " + d.Line + ": duplicate id '" + copy.Id + "' (from arc).");
+                            continue;
+                        }
+                        byId[copy.Id] = copy;
+                        resolvedAt[copy.Id] = at;
+                        rotYById[copy.Id] = copyRotY;
+                        expanded.Add(copy);
                     }
                     continue;
                 }
@@ -792,7 +968,7 @@ namespace ProtoLayout.Editor
             }
         }
 
-        private GameObject BuildShape(Def d, Vector3 at, float rotY, bool colOn, Material mat, List<string> warnings)
+        private GameObject BuildShape(Def d, Vector3 at, float rotX, float rotY, float rotZ, bool colOn, Material mat, List<string> warnings)
         {
             var errors = new List<string>();
             if (!ProBuilderAvailable()) { warnings.Add(d.Id + ": ProBuilder package not available."); return null; }
@@ -822,7 +998,7 @@ namespace ProtoLayout.Editor
             InvokeOptional(comp, "ToMesh");
             InvokeOptional(comp, "Refresh");
             go.transform.position = at;
-            go.transform.rotation = Quaternion.Euler(0f, rotY, 0f);
+            go.transform.rotation = Quaternion.Euler(rotX, rotY, rotZ);
             ApplyMat(go, mat);
             var rend = go.GetComponent<Renderer>();
             if (rend != null)
@@ -849,6 +1025,9 @@ namespace ProtoLayout.Editor
             var errors = new List<string>();
             var at = GetVec3(d, "at", Vector3.zero, errors);
             float rotY = GetFloat(d, "rotY", 0f, errors);
+            float rotX = GetFloat(d, "rotX", 0f, errors);
+            float rotZ = GetFloat(d, "rotZ", 0f, errors);
+            var rotation = Quaternion.Euler(rotX, rotY, rotZ);
             bool colOn = GetStr(d, "col", "on") != "off";
             Material mat = ResolveMat(d);
 
@@ -861,7 +1040,7 @@ namespace ProtoLayout.Editor
                     go = GameObject.CreatePrimitive(PrimitiveType.Cube);
                     go.name = d.Id;
                     go.transform.position = at + new Vector3(0f, size.y * 0.5f, 0f);
-                    go.transform.rotation = Quaternion.Euler(0f, rotY, 0f);
+                    go.transform.rotation = rotation;
                     go.transform.localScale = size;
                     if (!colOn) RemoveCollider(go);
                     ApplyMat(go, mat);
@@ -876,7 +1055,7 @@ namespace ProtoLayout.Editor
                     go = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
                     go.name = d.Id;
                     go.transform.position = at + new Vector3(0f, h * 0.5f, 0f);
-                    go.transform.rotation = Quaternion.Euler(0f, rotY, 0f);
+                    go.transform.rotation = rotation;
                     go.transform.localScale = new Vector3(r * 2f, h * 0.5f, r * 2f);
                     if (!colOn) RemoveCollider(go);
                     ApplyMat(go, mat);
@@ -901,7 +1080,7 @@ namespace ProtoLayout.Editor
                     go = (GameObject)PrefabUtility.InstantiatePrefab(prefab, SceneManager.GetActiveScene());
                     go.name = d.Id;
                     go.transform.position = at;
-                    go.transform.rotation = Quaternion.Euler(0f, rotY, 0f);
+                    go.transform.rotation = rotation;
                     float s = GetFloat(d, "scale", 1f, errors);
                     if (Mathf.Abs(s - 1f) > 0.0001f) go.transform.localScale = go.transform.localScale * s;
                     warnings.Add("prefab '" + d.Id + "': placed by its pivot at at=; if the prefab pivot is not at its base, adjust at.y.");
@@ -914,7 +1093,7 @@ namespace ProtoLayout.Editor
                     float bodyH = Mathf.Max(0.1f, h - headD);
                     go = new GameObject(d.Id);
                     go.transform.position = at;
-                    go.transform.rotation = Quaternion.Euler(0f, rotY, 0f);
+                    go.transform.rotation = rotation;
                     var cap = GameObject.CreatePrimitive(PrimitiveType.Capsule);
                     cap.name = d.Id + "_body";
                     cap.transform.SetParent(go.transform, false);
@@ -934,7 +1113,7 @@ namespace ProtoLayout.Editor
                 {
                     go = new GameObject(d.Id);
                     go.transform.position = at;
-                    go.transform.rotation = Quaternion.Euler(0f, rotY, 0f);
+                    go.transform.rotation = rotation;
                     var basePlate = GameObject.CreatePrimitive(PrimitiveType.Cube);
                     basePlate.name = d.Id + "_base";
                     basePlate.transform.SetParent(go.transform, false);
@@ -953,7 +1132,7 @@ namespace ProtoLayout.Editor
                 case "stairs":
                 case "door":
                 {
-                    go = BuildShape(d, at, rotY, colOn, mat, warnings);
+                    go = BuildShape(d, at, rotX, rotY, rotZ, colOn, mat, warnings);
                     break;
                 }
             }

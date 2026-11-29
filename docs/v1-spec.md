@@ -104,3 +104,21 @@ v1の第2弾はグリッド一括配置とする（2026-11-28に本人が決定�
 - 内訳：床 x0..10・y0..0.1・z0..6／階段（絶対 at=(2,0.1,1.5)）x1..3・y0.1..1.6・z0..3／ドア（絶対 at=(8,0.1,5.9)）x6.8..9.2・y0.1..3.1・z5.8..6.0
 
 注：階段・ドアの外形が size 通りになることは公式ドキュメントの「size はバウンディングボックス」という記述に基づく前提。実測がずれれば、その対比をもって期待値側か生成側かを切り分ける。
+
+## 9. mirror（対称配置、v2）
+- 形式：`mirror <元ID> axis=x|z plane=<座標>`。plane は必須（鏡面の位置を明示する）。
+- コピーは1つ、ID は `<元ID>_m`。位置は鏡面で反転（axis=x なら x' = 2*plane − x）、rotY は axis=x で −rotY、axis=z で 180 − rotY。
+- 意味は「位置と向きの鏡像」であって形状そのものの反転（左右反転ジオメトリ）ではない。対称プリミティブでは完全な鏡像になり、階段等の非対称形状では「対向配置」として働く。
+- 元は cube/cyl/sphere/prefab/stairs/door（human/spawn 不可）。rotX/rotZ を持つ元は不可（傾いた物体の反射は未対応）。rel は不可。前方参照不可。コピーは後続の rel/array/grid/mirror/arc の参照先にできる。
+
+## 10. arc（円弧配置、v2）
+- 形式：`arc <元ID> center=x,y,z radius=<m> (step=<deg> | n=<count>) [from=<deg>] [to=<deg>] [face=center|out|tangent|none]`。
+- 角度は +Z 方向を 0° とし、位置は center + radius*(sin a, 0, cos a)。コピーの y は center.y。
+- step 方式は from から step 刻みで to 以下まで（両端の扱いは grid と同じ上限 400 件）。n 方式は from..to を n 個に等分（両端含む）。
+- face：center（中心を向く、既定）＝ rotY a+180／out ＝ a／tangent ＝ a+90／none ＝ 元の rotY を維持。
+- コピー ID は `<元ID>_a1 .. _aN`（角度の昇順）。元オブジェクト自体は元の位置に残る（円弧上のコピーとは別）。
+- 元の制限は mirror と同じ。rel は不可。
+
+## 11. 回転の拡張（v2）
+- 全種別に `rotX=<deg>`／`rotZ=<deg>` を追加。回転はオブジェクトの中心を軸とし、rotY と合成される（Quaternion.Euler(rotX, rotY, rotZ)）。at= は従来通り「回転前の中心を at + (0, size.y/2, 0) に置く」規約のままで、傾斜後の接地は保証しない（レポートの外形と below-floor 警告で確認する）。
+- array／grid に `stepRotY=<deg>` を追加。array はコピー c（1始まり）ごとに rotY = 元 rotY + stepRotY*c。grid は列 gx ごとに rotY = 元 rotY + stepRotY*gx（行方向は同じ回転が繰り返される）。

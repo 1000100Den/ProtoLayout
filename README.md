@@ -123,3 +123,28 @@ v1第1弾（2026-11-28）：変数＋式と相対配置 rel= を追加。v1第2�
 
 ## 合格範囲
 手順8まで。同期の実機確認は保留中のため今回は含まない。不具合時は、期待値と実測値の対比（レポート全文）と、エラーがある場合はログ本文を共有する。
+
+---
+
+# 配置 v2 拡張（mirror / arc / 回転拡張）の検証手順
+
+仕様は docs/v1-spec.md §9〜§11。
+
+## 手順
+1. GitHub の main から次のファイルを取得し、プロジェクトの同じ相対パスへ配置する。
+   - `Assets/ProtoLayout/Editor/ProtoLayoutGenerator.cs`（差し替え）
+   - `Assets/ProtoLayout/Definitions/proto-expand.txt`（新規）
+   - docs は任意（`docs/v1-spec.md`、`README.md`）
+2. Unity のコンパイルが終わるまで待つ。エラーが出たら、エラー全文を共有する。
+3. 回帰確認：`proto-room.txt` を Generate し、レポートが従来の期待値と完全一致すること（cube 10／human 1／spawn 1、Total 12、renderers 14、materials 5、外形 W 10.20 × H 3.20 × D 6.20、中心 (5.00, 1.60, 3.00)、Warnings なし）。
+4. `proto-expand.txt` を Generate し、レポートが期待値と一致すること。
+   - 期待値：cube 13、Total 13、renderers 13、materials 3、外形 W 12.00 × H 3.10 × D 12.00、中心 (6.00, 1.55, 6.00)、Warnings なし
+   - 内訳：床1＋柱2（mirror）＋ポスト5（元1＋arc 4）＋傾斜板1（rotZ=30）＋小板4（元1＋array 3、stepRotY で回転しながら上昇）
+5. シーンビューで目視確認する。
+   - 柱が x=6 を境に左右対称に立っている
+   - ポスト4本が中心 (6,6)・半径 3.5 の円弧上にあり、中心を向いている
+   - 傾斜板が Z 軸まわりに 30° 傾いている（下端が床すれすれ）
+   - 小板4枚が右へ進みながら上がり、回転していく
+
+## 合格範囲
+手順5まで。不具合時は、期待値と実測値の対比（レポート全文）と、エラーがある場合はログ本文を共有する。

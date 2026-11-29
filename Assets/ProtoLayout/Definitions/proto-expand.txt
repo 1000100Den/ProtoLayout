@@ -1,0 +1,9 @@
+# Layout v2 expansion sample: mirror / arc / rotZ tilt / array stepRotY.
+cube floor at=6,0,6 size=12,0.1,12 mat=floor
+cube pillarL at=2,0.1,4 size=0.5,3,0.5 mat=prop
+mirror pillarL axis=x plane=6
+cube post at=6,0.1,1 size=0.3,1.2,0.3 mat=prop
+arc post center=6,0.1,6 radius=3.5 from=0 to=270 step=90 face=center
+cube ramp at=6,0.75,11 size=3,0.2,2 mat=prop rotZ=30
+cube twig at=1,0.1,11 size=0.8,0.15,0.25 mat=interact
+array twig step=0.9,0.15,0 n=3 stepRotY=30
