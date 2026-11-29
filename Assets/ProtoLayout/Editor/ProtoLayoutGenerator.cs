@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Reflection;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
@@ -25,6 +26,7 @@ namespace ProtoLayout.Editor
     ///   kinematic=on makes that Rigidbody kinematic. Copies inherit these keys from their source.
     ///   stairs &lt;id&gt; at=x,y,z size=w,h,d steps=n [sides=on|off] [rotY=deg] [mat=name] [col=on|off]  (ProBuilder package required)
     ///   door   &lt;id&gt; at=x,y,z size=w,h,d [ledge=f] [leg=f] [rotY=deg] [mat=name] [col=on|off]  (ProBuilder package required)
+    ///   text   &lt;id&gt; at=x,y,z text="..." [rect=w,h] [fs=fontSize] [align=left|center|right] [rotY=deg]  (TextMesh Pro; faces +Z)
     ///   human  &lt;id&gt; at=x,y,z [h=height] [rotY=deg]
     ///   spawn  &lt;id&gt; at=x,y,z [rotY=deg]
     ///   note   text="free text"
@@ -370,6 +372,26 @@ namespace ProtoLayout.Editor
                     continue;
                 }
 
+                // The text type takes text="..." which may contain spaces; extract
+                // it before tokenizing (the generic tokenizer splits on spaces).
+                string pendingText = null;
+                if (raw.StartsWith("text "))
+                {
+                    int qi = raw.IndexOf("text=\"");
+                    if (qi >= 0)
+                    {
+                        int start = qi + 6;
+                        int end = raw.IndexOf('"', start);
+                        if (end < 0)
+                        {
+                            errors.Add("Line " + lineNo + ": text=\"..." is not closed.");
+                            continue;
+                        }
+                        pendingText = raw.Substring(start, end - start);
+                        raw = (raw.Substring(0, qi) + raw.Substring(end + 1)).Trim();
+                    }
+                }
+
                 var tokens = raw.Split(new[] { ' ', '\t' }, StringSplitOptions.RemoveEmptyEntries);
                 if (tokens.Length < 2)
                 {
@@ -377,6 +399,7 @@ namespace ProtoLayout.Editor
                     continue;
                 }
                 var def = new Def { Type = tokens[0], Id = tokens[1], Line = lineNo };
+                if (pendingText != null) def.Kv["text"] = pendingText;
                 for (int t = 2; t < tokens.Length; t++)
                 {
                     int eq = tokens[t].IndexOf('=');
@@ -426,7 +449,7 @@ namespace ProtoLayout.Editor
 
         // ---------- validation ----------
 
-        private static readonly string[] KnownTypes = { "cube", "cyl", "sphere", "prefab", "array", "grid", "mirror", "arc", "human", "spawn", "note", "stairs", "door" };
+        private static readonly string[] KnownTypes = { "cube", "cyl", "sphere", "prefab", "array", "grid", "mirror", "arc", "human", "spawn", "note", "stairs", "door", "text" };
 
         private void ValidateAndExpand(List<Def> defs, List<string> errors)
         {
@@ -770,6 +793,22 @@ namespace ProtoLayout.Editor
                             errors.Add("Line " + d.Line + ": door leg must be > 0 and leg*2 < size width " + sz.x.ToString("0.###") + " (got " + leg.ToString("0.###") + ").");
                     }
                 }
+                if (d.Type == "text")
+                {
+                    string content;
+                    if (!d.Kv.TryGetValue("text", out content) || content.Length == 0)
+                        errors.Add("Line " + d.Line + ": text requires text=\"...\" (quote it to include spaces).");
+                    if (FindTmpFontAsset() == null)
+                        errors.Add("Line " + d.Line + ": type 'text' requires TextMesh Pro with a font asset in the project (import TMP Essentials or add a TMP font asset).");
+                    string align = GetStr(d, "align", "center");
+                    if (align != "left" && align != "center" && align != "right")
+                        errors.Add("Line " + d.Line + ": align must be left, center or right (got '" + align + "').");
+                    var rectErrors = new List<string>();
+                    GetRect(d, rectErrors);
+                    for (int ri = 0; ri < rectErrors.Count; ri++) errors.Add(rectErrors[ri]);
+                    if (d.Kv.ContainsKey("fs") && GetFloat(d, "fs", 0f, errors) <= 0f)
+                        errors.Add("Line " + d.Line + ": fs (font size) must be > 0.");
+                }
                 if (d.Type == "prefab")
                 {
                     string path = GetStr(d, "path", "");
@@ -818,6 +857,7 @@ namespace ProtoLayout.Editor
                 case "stairs": return "wall";
                 case "door": return "wall";
                 case "spawn": return "spawn";
+                case "text": return "";
                 default: return "";
             }
         }
@@ -846,6 +886,8 @@ namespace ProtoLayout.Editor
             if (_registry == null) { _report = "ERROR: No material registry selected. Run 'Create Default Materials and Registry' first."; return; }
 
             _sdkNotes.Clear();
+            _tmpFontChecked = false;
+            _tmpFontCache = null;
             var errors = new List<string>();
             var defs = Parse(_definition.text, errors);
             ValidateAndExpand(defs, errors);
@@ -1004,6 +1046,121 @@ namespace ProtoLayout.Editor
             parts.Add(kinematic ? "Rigidbody (kinematic)" : "Rigidbody");
             _sdkNotes.Add("  " + d.Id + ": " + string.Join(", ", parts.ToArray()));
             Debug.Log("[ProtoLayout] SDK components on '" + d.Id + "': " + string.Join(", ", parts.ToArray()));
+        }
+
+        // ---------- TextMesh Pro bridge (reflection; no hard dependency) ----------
+
+        private UnityEngine.Object _tmpFontCache;
+        private bool _tmpFontChecked;
+
+        private UnityEngine.Object FindTmpFontAsset()
+        {
+            if (_tmpFontChecked) return _tmpFontCache;
+            _tmpFontChecked = true;
+            _tmpFontCache = null;
+            var fontType = FindSdkType("TMPro.TMP_FontAsset");
+            if (fontType == null) return null;
+            UnityEngine.Object first = null;
+            var guids = AssetDatabase.FindAssets("t:" + fontType.Name);
+            for (int i = 0; i < guids.Length; i++)
+            {
+                var path = AssetDatabase.GUIDToAssetPath(guids[i]);
+                var asset = AssetDatabase.LoadAssetAtPath(path, fontType);
+                if (asset == null) continue;
+                if (first == null) first = asset;
+                if (asset.name.IndexOf("LiberationSans", StringComparison.OrdinalIgnoreCase) >= 0)
+                {
+                    _tmpFontCache = asset;
+                    return _tmpFontCache;
+                }
+            }
+            _tmpFontCache = first;
+            return _tmpFontCache;
+        }
+
+        private static bool SetProp(object target, string name, object value)
+        {
+            var t = target.GetType();
+            var pr = t.GetProperty(name, BindingFlags.Public | BindingFlags.Instance);
+            if (pr != null && pr.CanWrite) { pr.SetValue(target, value, null); return true; }
+            var fl = t.GetField(name, BindingFlags.Public | BindingFlags.Instance);
+            if (fl != null) { fl.SetValue(target, value); return true; }
+            return false;
+        }
+
+        private static object GetProp(object target, string name)
+        {
+            var t = target.GetType();
+            var pr = t.GetProperty(name, BindingFlags.Public | BindingFlags.Instance);
+            if (pr != null && pr.CanRead) return pr.GetValue(target, null);
+            var fl = t.GetField(name, BindingFlags.Public | BindingFlags.Instance);
+            if (fl != null) return fl.GetValue(target);
+            return null;
+        }
+
+        private Vector2 GetRect(Def d, List<string> errors)
+        {
+            string s;
+            if (!d.Kv.TryGetValue("rect", out s)) return new Vector2(2f, 1f);
+            var parts = s.Split(',');
+            if (parts.Length != 2)
+            {
+                errors.Add("Line " + d.Line + ": rect must be w,h (got '" + s + "').");
+                return new Vector2(2f, 1f);
+            }
+            float w, h;
+            bool okW = TryEvalExpr(parts[0], d.Line, errors, out w);
+            bool okH = TryEvalExpr(parts[1], d.Line, errors, out h);
+            if (!okW || !okH || w <= 0f || h <= 0f)
+            {
+                errors.Add("Line " + d.Line + ": rect values must be positive numbers (got '" + s + "').");
+                return new Vector2(2f, 1f);
+            }
+            return new Vector2(w, h);
+        }
+
+        private GameObject BuildText(Def d, Vector3 at, Quaternion rotation, List<string> warnings)
+        {
+            var errors = new List<string>();
+            var tmpType = FindSdkType("TMPro.TextMeshPro");
+            var font = FindTmpFontAsset();
+            if (tmpType == null || font == null) { warnings.Add(d.Id + ": TextMesh Pro / font asset not available."); return null; }
+            var go = new GameObject(d.Id);
+            var comp = go.AddComponent(tmpType);
+            SetProp(comp, "font", font);
+            var fontMat = GetProp(font, "material");
+            if (fontMat != null) SetProp(comp, "fontSharedMaterial", fontMat);
+            string content;
+            if (!d.Kv.TryGetValue("text", out content)) content = "";
+            SetProp(comp, "text", content);
+            var rect = GetRect(d, errors);
+            var rt = go.GetComponent<RectTransform>();
+            if (rt != null) rt.sizeDelta = rect;
+            string fsStr;
+            if (d.Kv.TryGetValue("fs", out fsStr))
+            {
+                SetProp(comp, "enableAutoSizing", false);
+                SetProp(comp, "fontSize", GetFloat(d, "fs", rect.y, errors));
+            }
+            else
+            {
+                SetProp(comp, "enableAutoSizing", true);
+                SetProp(comp, "fontSizeMin", 0.05f);
+                SetProp(comp, "fontSizeMax", rect.y);
+            }
+            var alignType = FindSdkType("TMPro.TextAlignmentOptions");
+            if (alignType != null)
+            {
+                string align = GetStr(d, "align", "center");
+                string enumName = align == "left" ? "Left" : (align == "right" ? "Right" : "Center");
+                SetProp(comp, "alignment", Enum.Parse(alignType, enumName));
+            }
+            go.transform.position = at + new Vector3(0f, rect.y * 0.5f, 0f);
+            go.transform.rotation = rotation;
+            // Build the mesh now so the report's renderer bounds are real.
+            var fm = tmpType.GetMethod("ForceMeshUpdate", BindingFlags.Public | BindingFlags.Instance, null, new System.Type[0], null);
+            if (fm != null) fm.Invoke(comp, null);
+            return go;
         }
 
         // ---------- ProBuilder bridge (reflection; no hard dependency on the package) ----------
@@ -1210,6 +1367,11 @@ namespace ProtoLayout.Editor
                     arrow.transform.localScale = new Vector3(0.12f, 0.02f, 0.4f);
                     RemoveCollider(arrow);
                     ApplyMat(go, mat);
+                    break;
+                }
+                case "text":
+                {
+                    go = BuildText(d, at, rotation, warnings);
                     break;
                 }
                 case "stairs":

@@ -202,3 +202,26 @@ v1第1弾（2026-11-28）：変数＋式と相対配置 rel= を追加。v1第2�
 
 ## 合格範囲
 手順8まで。不具合時は、期待値と実測値の対比（レポート全文）と、エラーがある場合はログ本文を共有する。
+
+---
+
+# text タイプ（TextMesh Pro）の検証手順
+
+前提：TextMesh Pro のフォントアセットがあるプロジェクト（通常の Worlds SDK プロジェクトには LiberationSans SDF がある）。仕様は docs/v1-spec.md §13。
+
+## 手順
+1. GitHub の main から次のファイルを取得し、プロジェクトの同じ相対パスへ配置する。
+   - `Assets/ProtoLayout/Editor/ProtoLayoutGenerator.cs`（差し替え）
+   - `Assets/ProtoLayout/Definitions/proto-text.txt`（新規）
+   - docs は任意（`docs/v1-spec.md`、`README.md`）
+2. Unity のコンパイルが終わるまで待つ。エラーが出たら、エラー全文を共有する。
+3. 回帰確認：`proto-room.txt` を Generate し、レポートが従来の期待値と完全一致すること。
+4. `proto-text.txt` を Generate し、レポートが期待値と一致すること。
+   - 期待値：cube 2／text 2、Total 4、renderers 4、materials 3（floor／wall／TMP フォントマテリアル）、外形 W 10.00 × H 1.50 × D 6.00、中心 (5.00, 0.75, 3.00)、Warnings なし
+5. シーンビューで目視確認する。
+   - 奥の板（board）の手前の面に「ENTRANCE」の文字が見える（文字面は部屋側＝-Z を向いている）
+   - 中央付近に「INFO」の文字が浮いている
+6. ClientSim に入り、両方の文字が実機でも読めることを確認する。
+
+## 合格範囲
+手順6まで。不具合時は、期待値と実測値の対比（レポート全文）と、エラーがある場合はログ本文を共有する。特に materials の数がずれた場合は、その内訳（どのマテリアルが数えられたか）を切り分けるため、レポート全文を共有する。

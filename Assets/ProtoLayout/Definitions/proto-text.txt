@@ -1,0 +1,5 @@
+# Text (TextMesh Pro) sample: a sign board with a label, plus a floating label.
+cube floor at=5,0,3 size=10,0.1,6 mat=floor
+cube board at=5,0.1,5.8 size=3,1.4,0.1 mat=wall
+text label1 at=5,0.35,5.74 rect=2.6,0.9 rotY=180 text="ENTRANCE"
+text label2 at=2,0.9,3 rect=1.2,0.5 text="INFO"
