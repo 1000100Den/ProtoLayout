@@ -1,0 +1,6 @@
+# Pedestal Play-mode check: floor + a spawn (ClientSim needs one, linked to
+# the Scene Descriptor) + the pedestal. Replace the dummy avatar ID with a
+# real public avatar ID in your project copy to see the avatar displayed.
+cube floor at=5,0,3 size=10,0.1,6 mat=floor
+spawn s1 at=2,0,3 rotY=90
+pedestal ped1 at=5,0.1,3 avatar=avtr_00000000-0000-0000-0000-000000000000

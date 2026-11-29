@@ -320,3 +320,6 @@ v1第1弾（2026-11-28）：変数＋式と相対配置 rel= を追加。v1第2�
 
 ## 合格範囲
 手順5まで。サンプルのブループリント ID はダミーのため、ClientSim でアバターは表示されない。実在する公開アバターの ID に差し替えた場合の表示確認は任意（差し替えて表示された場合は、その旨を報告する）。インタラクトで着替える動作は Udon が別途必要なため対象外。不具合時は、期待値と実測値の対比（レポート全文）と、エラーがある場合はログ本文を共有する。
+
+## Play モードで表示を確認する場合の注意
+ClientSim（Play モード）は、Scene Descriptor の Spawns に有効なスポーンが1つも無いと開始できない（"Trying to get a Spawn Point but the Scene Descriptor doesn't have one" で停止する）。pedestal 単体の定義には spawn が含まれないため、表示確認には spawn を含む定義（例：`proto-pedestal-play.txt`）を使い、Generate の後に「Link Spawns to Scene Descriptor」を押し直してから Play すること。別の定義を Generate すると前回の生成物は消えるため、そのたびに Link の押し直しが必要（仕様 §15 の通り）。
