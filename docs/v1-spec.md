@@ -155,3 +155,11 @@ v1の第2弾はグリッド一括配置とする（2026-11-28に本人が決定�
 - プレイヤーは spawn オブジェクトの向き（rotY、矢印の向き）に揃って出現する（公式ドキュメント：Spawns は Transform の配列、出現時の向きは Transform の回転に従う）。
 - Worlds SDK が無い環境ではボタン押下時にエラーを表示する。付与・設定はリフレクション経由。
 - 実機確認（2026-11-29）：コードから VRC_SceneDescriptor を付与した場合も、SDK の仕組みにより VRC_PipelineManager が自動付与される。Link の再実行は冪等（Descriptor は増えず、同じレポートになる）。ClientSim で Spawns[0] の位置・向きでの出現を確認済み。
+
+## 16. csend 修飾キー（VRC Contact Sender、v2、コンポーネント対応 第2群）
+- 任意のオブジェクト行（human／spawn を除く）に付ける：`csend=on [ctag=Tag1,Tag2] [cradius=f] [cheight=f]`
+- VRCContactSender を付与する。形状は既定で Sphere、cheight= を付けると Capsule（高さ cheight、半径 cradius）。形状の中心はオブジェクトの原点（足元中心）で、コンポーネントの Position オフセットは 0 のまま。
+- ctag はカンマ区切りで複数指定可（大文字小文字を区別する。公式ドキュメント準拠）。既定は `ProtoContact`。cradius 既定 0.5、範囲は (0, 3]（公式の上限）。cheight の範囲は (0, 6]。
+- ctag=／cradius=／cheight= は csend=on が無いと検証エラー。Worlds SDK が無い環境では csend=on が行番号付き検証エラー。
+- レポートの「SDK components:」節には、コンポーネントから読み戻した実測値（tags／shape／radius）を出す。
+- Contact Receiver は対象外（アバター側のコンポーネントであり、ワールド側の配置プロトタイピングには Sender が対応する。検討時の判断通り）。

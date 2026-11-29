@@ -275,3 +275,26 @@ v1第1弾（2026-11-28）：変数＋式と相対配置 rel= を追加。v1第2�
 
 ## 合格範囲
 手順8まで。不具合時は、期待値と実測値の対比（レポート全文）と、エラーがある場合はログ本文を共有する。
+
+---
+
+# csend 修飾キー（VRC Contact Sender）の検証手順
+
+前提：Worlds SDK 3.10.6 プロジェクト。仕様は docs/v1-spec.md §16。
+
+## 手順
+1. GitHub の main から次のファイルを取得し、プロジェクトの同じ相対パスへ配置する。
+   - `Assets/ProtoLayout/Editor/ProtoLayoutGenerator.cs`（差し替え）
+   - `Assets/ProtoLayout/Definitions/proto-contact.txt`（新規）
+   - docs は任意（`docs/v1-spec.md`、`README.md`）
+2. Unity のコンパイルが終わるまで待つ。エラーが出たら、エラー全文を共有する。
+3. 回帰確認：`proto-room.txt` を Generate し、レポートが従来の期待値と完全一致すること。
+4. `proto-contact.txt` を Generate し、レポートが期待値と一致すること。
+   - 期待値：cube 2／cyl 1、Total 3、renderers 3、materials 3、外形 W 10.00 × H 1.70 × D 6.00、中心 (5.00, 0.85, 3.00)、Warnings なし
+   - レポート末尾の「SDK components:」節に次の2行があること（コンポーネントからの読み戻し値）
+     - `zone1: VRCContactSender (tags=ProtoPush, shape=Sphere, radius=0.80)`
+     - `pole1: VRCContactSender (tags=ProtoPole, shape=Capsule, radius=0.30)`
+5. zone1 と pole1 を選択し、VRC Contact Sender コンポーネントの Collision Tags と Shape がレポートの読み戻し値と一致することを Inspector で確認する。
+
+## 合格範囲
+手順5まで。実機での Receiver との接触判定は、Receiver を持つアバター側の検証（身体図式キャリブレーション側の検証系）に属するため、ここでは対象外とする。不具合時は、期待値と実測値の対比（レポート全文）と、エラーがある場合はログ本文を共有する。

@@ -24,6 +24,7 @@ namespace ProtoLayout.Editor
     ///   SDK modifiers (VRChat Worlds SDK project only, attached via reflection):
     ///   pickup=on adds a Rigidbody + VRC_Pickup; osync=on adds VRC_ObjectSync (Rigidbody too);
     ///   kinematic=on makes that Rigidbody kinematic. Copies inherit these keys from their source.
+    ///   csend=on adds a VRC Contact Sender [ctag=Tag1,Tag2] [cradius=f] [cheight=f (capsule)].
     ///   stairs &lt;id&gt; at=x,y,z size=w,h,d steps=n [sides=on|off] [rotY=deg] [mat=name] [col=on|off]  (ProBuilder package required)
     ///   door   &lt;id&gt; at=x,y,z size=w,h,d [ledge=f] [leg=f] [rotY=deg] [mat=name] [col=on|off]  (ProBuilder package required)
     ///   text   &lt;id&gt; at=x,y,z text="..." [rect=w,h] [fs=fontSize] [align=left|center|right] [rotY=deg]  (TextMesh Pro; readable from the -Z side)
@@ -819,6 +820,28 @@ namespace ProtoLayout.Editor
                     GetSize2(d, sizeErrors);
                     for (int si = 0; si < sizeErrors.Count; si++) errors.Add(sizeErrors[si]);
                 }
+                if (d.Kv.ContainsKey("csend") || d.Kv.ContainsKey("ctag") || d.Kv.ContainsKey("cradius") || d.Kv.ContainsKey("cheight"))
+                {
+                    if (GetStr(d, "csend", "off") != "on")
+                        errors.Add("Line " + d.Line + ": ctag=/cradius=/cheight= require csend=on.");
+                    else
+                    {
+                        if (d.Type == "human" || d.Type == "spawn")
+                            errors.Add("Line " + d.Line + ": csend=on is not supported on " + d.Type + ".");
+                        if (FindSdkType("VRC.SDK3.Dynamics.Contact.Components.VRCContactSender") == null)
+                            errors.Add("Line " + d.Line + ": csend=on requires the VRChat Worlds SDK (VRCContactSender not found).");
+                        if (d.Kv.ContainsKey("cradius"))
+                        {
+                            float cr = GetFloat(d, "cradius", 0f, errors);
+                            if (cr <= 0f || cr > 3f) errors.Add("Line " + d.Line + ": cradius must be in (0, 3] (got " + cr + ").");
+                        }
+                        if (d.Kv.ContainsKey("cheight"))
+                        {
+                            float ch = GetFloat(d, "cheight", 0f, errors);
+                            if (ch <= 0f || ch > 6f) errors.Add("Line " + d.Line + ": cheight must be in (0, 6] (got " + ch + ").");
+                        }
+                    }
+                }
                 if (d.Type == "prefab")
                 {
                     string path = GetStr(d, "path", "");
@@ -1029,6 +1052,7 @@ namespace ProtoLayout.Editor
         {
             bool pickup = GetStr(d, "pickup", "off") == "on";
             bool osync = GetStr(d, "osync", "off") == "on";
+            if (GetStr(d, "csend", "off") == "on") ApplyContactSender(go, d);
             if (!pickup && !osync) return;
             bool kinematic = GetStr(d, "kinematic", "off") == "on";
 
@@ -1057,6 +1081,53 @@ namespace ProtoLayout.Editor
             parts.Add(kinematic ? "Rigidbody (kinematic)" : "Rigidbody");
             _sdkNotes.Add("  " + d.Id + ": " + string.Join(", ", parts.ToArray()));
             Debug.Log("[ProtoLayout] SDK components on '" + d.Id + "': " + string.Join(", ", parts.ToArray()));
+        }
+
+        private static bool SetEnumMember(object target, string name, string enumName)
+        {
+            var t = target.GetType();
+            var pr = t.GetProperty(name, BindingFlags.Public | BindingFlags.Instance);
+            if (pr != null && pr.CanWrite && pr.PropertyType.IsEnum) { pr.SetValue(target, Enum.Parse(pr.PropertyType, enumName), null); return true; }
+            var fl = t.GetField(name, BindingFlags.Public | BindingFlags.Instance);
+            if (fl != null && fl.FieldType.IsEnum) { fl.SetValue(target, Enum.Parse(fl.FieldType, enumName)); return true; }
+            return false;
+        }
+
+        // csend=on: attach a VRC Contact Sender. Sphere by default, Capsule
+        // when cheight= is given. The shape is centered on the object's origin
+        // (its foot-center); the component's Position offset stays zero.
+        // Values are read back into the report note, so verification compares
+        // what is actually on the component, not what was intended.
+        private void ApplyContactSender(GameObject go, Def d)
+        {
+            var errors = new List<string>();
+            var senderType = FindSdkType("VRC.SDK3.Dynamics.Contact.Components.VRCContactSender");
+            if (senderType == null) return;
+            var comp = go.GetComponent(senderType);
+            if (comp == null) comp = go.AddComponent(senderType);
+            var tags = new List<string>();
+            var rawTags = GetStr(d, "ctag", "ProtoContact").Split(',');
+            for (int i = 0; i < rawTags.Length; i++)
+            {
+                var tg = rawTags[i].Trim();
+                if (tg.Length > 0) tags.Add(tg);
+            }
+            if (tags.Count == 0) tags.Add("ProtoContact");
+            SetProp(comp, "collisionTags", tags);
+            SetProp(comp, "radius", GetFloat(d, "cradius", 0.5f, errors));
+            if (d.Kv.ContainsKey("cheight"))
+            {
+                SetProp(comp, "height", GetFloat(d, "cheight", 1f, errors));
+                SetEnumMember(comp, "shapeType", "Capsule");
+            }
+            else SetEnumMember(comp, "shapeType", "Sphere");
+            var backTags = GetProp(comp, "collisionTags") as List<string>;
+            var backShape = GetProp(comp, "shapeType");
+            var backRadius = GetProp(comp, "radius");
+            _sdkNotes.Add("  " + d.Id + ": VRCContactSender (tags=" + (backTags != null ? string.Join("/", backTags.ToArray()) : "?") +
+                ", shape=" + (backShape != null ? backShape.ToString() : "?") +
+                ", radius=" + (backRadius is float ? ((float)backRadius).ToString("F2", CultureInfo.InvariantCulture) : "?") + ")");
+            Debug.Log("[ProtoLayout] SDK components on '" + d.Id + "': VRCContactSender");
         }
 
         private Vector2 GetSize2(Def d, List<string> errors)
