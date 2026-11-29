@@ -1,0 +1,5 @@
+# Scene Descriptor link sample: two spawn points.
+# s1 faces +X (rotY=90), s2 faces -X (rotY=270). Link order = definition order.
+cube floor at=5,0,3 size=10,0.1,6 mat=floor
+spawn s1 at=2,0,3 rotY=90
+spawn s2 at=8,0,3 rotY=270

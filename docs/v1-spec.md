@@ -147,3 +147,10 @@ v1の第2弾はグリッド一括配置とする（2026-11-28に本人が決定�
 - コライダーは既定で付けない（表面オブジェクト扱い）。col=on で Quad の MeshCollider を残す。
 - Worlds SDK が無いプロジェクトでは行番号付き検証エラー。付与はリフレクション経由。
 - 鏡面の向き（2026-11-29に ClientSim で確定）：rotY=0 のとき鏡面は -Z 側を向く（-Z 側から反射が見える）。+Z 側に向けたい場合は rotY=180 を付ける。§13 の text と同じ向きの規約。
+
+## 15. Scene Descriptor 連携（spawn のリンク、v2、コンポーネント対応 第1群）
+- 配置生成器ウィンドウのボタン「Link Spawns to Scene Descriptor」で実行する（定義ファイルの行ではない。Descriptor はシーンに1つの単体で、生成ルートの冪等モデルの外にあるため）。
+- 動作：シーン内の VRC_SceneDescriptor を探し、無ければルート直下に `ProtoSceneDescriptor` というオブジェクトを作って付与する。その Spawns 配列に、現在の定義ファイルの spawn 行（定義順）に対応する生成オブジェクトの Transform を設定する。Spawn Order 等の他の設定には触れない。
+- Descriptor は生成ルートの外に置くため、Clear Generated／Bake の対象にならない。Clear すると Spawns の参照先が消える（Missing になる）ので、再 Generate の後に Link を押し直す。
+- プレイヤーは spawn オブジェクトの向き（rotY、矢印の向き）に揃って出現する（公式ドキュメント：Spawns は Transform の配列、出現時の向きは Transform の回転に従う）。
+- Worlds SDK が無い環境ではボタン押下時にエラーを表示する。付与・設定はリフレクション経由。

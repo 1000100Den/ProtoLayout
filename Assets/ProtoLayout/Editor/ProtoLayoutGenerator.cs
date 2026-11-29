@@ -154,6 +154,7 @@ namespace ProtoLayout.Editor
                 if (GUILayout.Button("Bake / Detach")) BakeDetach();
             }
             if (GUILayout.Button("Create Default Materials and Registry")) CreateDefaults();
+            if (GUILayout.Button("Link Spawns to Scene Descriptor")) LinkSceneDescriptor();
 
             EditorGUILayout.Space();
             EditorGUILayout.LabelField("Report", EditorStyles.boldLabel);
@@ -1505,6 +1506,81 @@ namespace ProtoLayout.Editor
             }
             if (go != null) ApplySdkModifiers(go, d);
             return go;
+        }
+
+        // Scene Descriptor link: the descriptor is a scene singleton and lives
+        // OUTSIDE the generated root (Clear / Bake never remove it). Finds the
+        // VRC_SceneDescriptor in the scene, or creates one on a new root-level
+        // object named ProtoSceneDescriptor, then points its Spawns array at
+        // the generated spawn objects, in definition order. All other
+        // descriptor settings are left unchanged. Re-run after Generate when
+        // the spawn set changes (a Clear leaves stale references behind).
+        private void LinkSceneDescriptor()
+        {
+            _report = "";
+            var descType = FindSdkType("VRC.SDK3.Components.VRCSceneDescriptor");
+            if (descType == null) { _report = "ERROR: VRC_SceneDescriptor not found. This action requires the VRChat Worlds SDK."; return; }
+            if (_definition == null) { _report = "ERROR: No definition file selected."; return; }
+
+            var errors = new List<string>();
+            var defs = Parse(_definition.text, errors);
+            ValidateAndExpand(defs, errors);
+            if (errors.Count > 0)
+            {
+                _report = "VALIDATION FAILED (" + errors.Count + " error(s)). Scene was NOT modified.\n" + string.Join("\n", errors.ToArray());
+                Debug.LogError("[ProtoLayout] " + _report);
+                return;
+            }
+            var root = FindRoot();
+            if (root == null) { _report = "ERROR: No generated objects found. Press Generate first."; return; }
+
+            var markers = root.GetComponentsInChildren<ProtoLayoutMarker>(true);
+            var byId = new Dictionary<string, Transform>();
+            for (int i = 0; i < markers.Length; i++) byId[markers[i].specId] = markers[i].transform;
+            var spawnTransforms = new List<Transform>();
+            var spawnIds = new List<string>();
+            var missing = new List<string>();
+            for (int i = 0; i < defs.Count; i++)
+            {
+                if (defs[i].Type != "spawn") continue;
+                Transform t;
+                if (byId.TryGetValue(defs[i].Id, out t)) { spawnTransforms.Add(t); spawnIds.Add(defs[i].Id); }
+                else missing.Add(defs[i].Id);
+            }
+            if (spawnTransforms.Count == 0)
+            {
+                _report = "ERROR: No generated spawn objects to link." + (missing.Count > 0 ? " Definition spawns not in the scene: " + string.Join(", ", missing.ToArray()) + ". Press Generate first." : " The definition file has no spawn lines.");
+                return;
+            }
+
+            var existing = UnityEngine.Object.FindObjectsOfType(descType);
+            Component desc = existing.Length > 0 ? (Component)existing[0] : null;
+            bool created = false;
+            if (desc == null)
+            {
+                var goNew = new GameObject("ProtoSceneDescriptor");
+                Undo.RegisterCreatedObjectUndo(goNew, "ProtoLayout Scene Descriptor");
+                desc = goNew.AddComponent(descType);
+                created = true;
+            }
+            Undo.RecordObject(desc, "ProtoLayout Link Spawns");
+            if (!SetProp(desc, "spawns", spawnTransforms.ToArray()))
+            {
+                _report = "ERROR: Could not set the 'spawns' array on the Scene Descriptor.";
+                return;
+            }
+            EditorUtility.SetDirty(desc);
+            EditorSceneManager.MarkSceneDirty(SceneManager.GetActiveScene());
+            var readBack = GetProp(desc, "spawns") as Transform[];
+            var sb = new System.Text.StringBuilder();
+            sb.Append(created ? "Scene Descriptor created on 'ProtoSceneDescriptor'." : "Scene Descriptor found on '" + desc.gameObject.name + "'.");
+            if (existing.Length > 1) sb.Append("\nWARNING: ").Append(existing.Length).Append(" Scene Descriptors exist in the scene; linked the first one found.");
+            sb.Append("\nLinked ").Append(spawnTransforms.Count).Append(" spawn(s): ").Append(string.Join(", ", spawnIds.ToArray()));
+            sb.Append("\nRead-back Spawns count: ").Append(readBack != null ? readBack.Length : -1);
+            if (missing.Count > 0) sb.Append("\nWARNING: not generated (press Generate, then link again): ").Append(string.Join(", ", missing.ToArray()));
+            sb.Append("\nSpawn Order and other descriptor settings were left unchanged.");
+            _report = sb.ToString();
+            Debug.Log("[ProtoLayout] " + _report);
         }
 
         private void ClearGenerated()
