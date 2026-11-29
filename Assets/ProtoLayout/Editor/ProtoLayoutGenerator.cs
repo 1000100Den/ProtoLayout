@@ -27,7 +27,7 @@ namespace ProtoLayout.Editor
     ///   stairs &lt;id&gt; at=x,y,z size=w,h,d steps=n [sides=on|off] [rotY=deg] [mat=name] [col=on|off]  (ProBuilder package required)
     ///   door   &lt;id&gt; at=x,y,z size=w,h,d [ledge=f] [leg=f] [rotY=deg] [mat=name] [col=on|off]  (ProBuilder package required)
     ///   text   &lt;id&gt; at=x,y,z text="..." [rect=w,h] [fs=fontSize] [align=left|center|right] [rotY=deg]  (TextMesh Pro; readable from the -Z side)
-    ///   vmirror &lt;id&gt; at=x,y,z [size=w,h] [rotY=deg]  (VRChat mirror: VRC_MirrorReflection on a quad; Worlds SDK required)
+    ///   vmirror &lt;id&gt; at=x,y,z [size=w,h] [rotY=deg]  (VRChat mirror: VRC_MirrorReflection on a quad; reflects toward -Z at rotY=0; Worlds SDK required)
     ///   human  &lt;id&gt; at=x,y,z [h=height] [rotY=deg]
     ///   spawn  &lt;id&gt; at=x,y,z [rotY=deg]
     ///   note   text="free text"
