@@ -129,3 +129,4 @@ v1の第2弾はグリッド一括配置とする（2026-11-28に本人が決定�
 - 前提：VRChat Worlds SDK 入りのプロジェクトでのみ有効（SDK が無い環境では行番号付き検証エラー）。付与はリフレクション経由で、配置生成器自体は SDK 非依存のまま。Collider が無いオブジェクト（sphere 等）には形状に合った Collider を補う。col=off との併用は不可（sphere を除く）。
 - レポートに「SDK components:」節が追加され、対象オブジェクトと付いたコンポーネントが列挙される。
 - コンポーネントのプロパティ（Pickup の proximity、AutoHold 等）は既定値のまま。キー化は必要になった時点で検討する。
+- 実機知見（2026-11-29、ClientSim で確認）：kinematic な Pickup を掴む／離す際、Unity Console に「Setting linear velocity of a kinematic body is not supported.」「Setting angular velocity velocity of a kinematic body is not supported.」という警告が出る。これは VRChat の Pickup が離した瞬間に投げ速度を Rigidbody へ設定しようとして kinematic ボディに拒否されるもので、kinematic な VRC_Pickup 一般の挙動であり生成器の不具合ではない。動作（掴める・落ちない）には影響しない。
