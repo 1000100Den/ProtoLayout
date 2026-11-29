@@ -154,3 +154,4 @@ v1の第2弾はグリッド一括配置とする（2026-11-28に本人が決定�
 - Descriptor は生成ルートの外に置くため、Clear Generated／Bake の対象にならない。Clear すると Spawns の参照先が消える（Missing になる）ので、再 Generate の後に Link を押し直す。
 - プレイヤーは spawn オブジェクトの向き（rotY、矢印の向き）に揃って出現する（公式ドキュメント：Spawns は Transform の配列、出現時の向きは Transform の回転に従う）。
 - Worlds SDK が無い環境ではボタン押下時にエラーを表示する。付与・設定はリフレクション経由。
+- 実機確認（2026-11-29）：コードから VRC_SceneDescriptor を付与した場合も、SDK の仕組みにより VRC_PipelineManager が自動付与される。Link の再実行は冪等（Descriptor は増えず、同じレポートになる）。ClientSim で Spawns[0] の位置・向きでの出現を確認済み。
