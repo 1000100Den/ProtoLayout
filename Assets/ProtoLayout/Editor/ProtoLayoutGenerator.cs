@@ -799,7 +799,7 @@ namespace ProtoLayout.Editor
                     if (!d.Kv.TryGetValue("text", out content) || content.Length == 0)
                         errors.Add("Line " + d.Line + ": text requires text=\"...\" (quote it to include spaces).");
                     if (FindTmpFontAsset() == null)
-                        errors.Add("Line " + d.Line + ": type 'text' requires TextMesh Pro with a font asset in the project (import TMP Essentials or add a TMP font asset). [diag: " + _tmpDiag + "]");
+                        errors.Add("Line " + d.Line + ": type 'text' requires a TextMesh Pro font asset in the project. One-time fix: Window > TextMeshPro > Import TMP Essential Resources, then Generate again. [diag: " + _tmpDiag + "]");
                     string align = GetStr(d, "align", "center");
                     if (align != "left" && align != "center" && align != "right")
                         errors.Add("Line " + d.Line + ": align must be left, center or right (got '" + align + "').");
