@@ -171,3 +171,4 @@ v1の第2弾はグリッド一括配置とする（2026-11-28に本人が決定�
 - レポートの「SDK components:」節には、読み戻した blueprintId と placement 名を出す。
 - インタラクトでアバターに着替える動作は、SDK 例のように SetAvatarUse を呼ぶ Udon が別途必要で、本タイプの範囲外（表示とコンポーネント設定まで）。必要になればギミック側のパターンとして別途検討する。
 - Worlds SDK が無いプロジェクトでは行番号付き検証エラー。付与はリフレクション経由。
+- 実機知見（2026-11-29）：ClientSim（Play モード）では、実在する公開アバターの ID を設定しても台座にアバター実体は表示されない。対照実験として SDK 純正の AvatarPedestal プレハブ（UdonExampleScene）でも同じ ID で表示されないことを確認したため、これは ClientSim 側の制限であり、生成物は純正プレハブと等価である。アバター表示の確認は実クライアント（Build & Test／アップロードしたワールド）で行う。なお Play 開始には Scene Descriptor の Spawns に有効なスポーンが必須で、表示確認には spawn を含む定義（proto-pedestal-play.txt）＋ Link の押し直しが必要。
