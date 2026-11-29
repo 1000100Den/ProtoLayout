@@ -1,5 +1,7 @@
 # Station sample room: a simple chair (leg block + seat plate + backrest).
+# The seated player faces the chair object's forward (+Z at rotY=0), so the
+# backrest goes on the -Z side of the seat.
 cube floor at=5,0,3 size=10,0.1,6 mat=floor
 cube leg at=5,0.1,3 size=0.5,0.45,0.5 mat=prop
 cube chair1 at=5,0.55,3 size=0.6,0.05,0.6 mat=interact
-cube back at=5,0.6,3.35 size=0.6,0.5,0.1 mat=prop
+cube back at=5,0.6,2.65 size=0.6,0.5,0.1 mat=prop

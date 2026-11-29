@@ -19,3 +19,7 @@
 配置 `proto-station-room.txt`：cube 4、Total 4、renderers 4、materials 3、外形 W 10.00 × H 1.10 × D 6.00、中心 (5.00, 0.55, 3.00)、Warnings なし。
 ギミック `vrc-gimmicks-station.txt` の期待レポート：`g6: interact chair1 -> use-station (ProtoStationInteract + VRCStation)` と `Gimmicks applied: 1`。
 ClientSim 確認：chair1 をクリックすると座り、移動／ジャンプで立てること。
+
+## 実機知見（2026-11-29、ClientSim で確認）
+- 着座時の視点は src の Transform の向き（forward）に揃う。背もたれは「向きの反対側」に置くのが正しい（サンプル初版は背もたれを +Z 側に置いてしまい、着座すると背もたれの方を向いたため、サンプルを修正した）。椅子を別の方角に向けたい場合は src に rotY を付ける。
+- 着座中、視点の水平回転は着座向きを中心に概ね ±90° に制限される。これは Station がプレイヤーのルート回転を固定することによる VRChat／ClientSim の着座時の標準挙動で、生成器側の設定で変えるものではない（通常の VRC_Station でも同じ）。

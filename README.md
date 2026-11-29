@@ -197,6 +197,8 @@ v1第1弾（2026-11-28）：変数＋式と相対配置 rel= を追加。v1第2�
 6. レポートが期待値と一致すること（`g6: interact chair1 -> use-station (ProtoStationInteract + VRCStation)` と「Gimmicks applied: 1」）。
 7. ヒエラルキーで chair1 を選択し、VRC_Station コンポーネントが付いていること（Station Enter／Exit Player Location に chair1 自身が入っていること）、Udon Behaviour の Program Source が入り、Station フィールドにその VRC_Station が入っていることを確認する。選択時に Console エラーが出ないことも確認する。
 8. ClientSim で chair1 をクリックし、座れることを確認する。移動またはジャンプで立てることも確認する。
+   - 着座時の視点は椅子の向き（+Z 側）を向くのが正しい挙動。背もたれは向きの反対側（-Z 側）に置く。
+   - 着座中は視点の水平回転が着座向き ±90° 程度に制限されるが、これは Station の標準挙動であり不具合ではない。
 
 ## 合格範囲
 手順8まで。不具合時は、期待値と実測値の対比（レポート全文）と、エラーがある場合はログ本文を共有する。
