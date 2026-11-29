@@ -26,7 +26,7 @@ namespace ProtoLayout.Editor
     ///   kinematic=on makes that Rigidbody kinematic. Copies inherit these keys from their source.
     ///   stairs &lt;id&gt; at=x,y,z size=w,h,d steps=n [sides=on|off] [rotY=deg] [mat=name] [col=on|off]  (ProBuilder package required)
     ///   door   &lt;id&gt; at=x,y,z size=w,h,d [ledge=f] [leg=f] [rotY=deg] [mat=name] [col=on|off]  (ProBuilder package required)
-    ///   text   &lt;id&gt; at=x,y,z text="..." [rect=w,h] [fs=fontSize] [align=left|center|right] [rotY=deg]  (TextMesh Pro; faces +Z)
+    ///   text   &lt;id&gt; at=x,y,z text="..." [rect=w,h] [fs=fontSize] [align=left|center|right] [rotY=deg]  (TextMesh Pro; readable from the -Z side)
     ///   human  &lt;id&gt; at=x,y,z [h=height] [rotY=deg]
     ///   spawn  &lt;id&gt; at=x,y,z [rotY=deg]
     ///   note   text="free text"
