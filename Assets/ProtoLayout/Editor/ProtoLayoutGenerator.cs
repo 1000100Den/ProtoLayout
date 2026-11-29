@@ -384,7 +384,7 @@ namespace ProtoLayout.Editor
                         int end = raw.IndexOf('"', start);
                         if (end < 0)
                         {
-                            errors.Add("Line " + lineNo + ": text=\"..." is not closed.");
+                            errors.Add("Line " + lineNo + ": text=\"...\" is not closed.");
                             continue;
                         }
                         pendingText = raw.Substring(start, end - start);
