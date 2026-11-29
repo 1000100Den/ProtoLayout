@@ -799,7 +799,7 @@ namespace ProtoLayout.Editor
                     if (!d.Kv.TryGetValue("text", out content) || content.Length == 0)
                         errors.Add("Line " + d.Line + ": text requires text=\"...\" (quote it to include spaces).");
                     if (FindTmpFontAsset() == null)
-                        errors.Add("Line " + d.Line + ": type 'text' requires TextMesh Pro with a font asset in the project (import TMP Essentials or add a TMP font asset).");
+                        errors.Add("Line " + d.Line + ": type 'text' requires TextMesh Pro with a font asset in the project (import TMP Essentials or add a TMP font asset). [diag: " + _tmpDiag + "]");
                     string align = GetStr(d, "align", "center");
                     if (align != "left" && align != "center" && align != "right")
                         errors.Add("Line " + d.Line + ": align must be left, center or right (got '" + align + "').");
@@ -1052,30 +1052,81 @@ namespace ProtoLayout.Editor
 
         private UnityEngine.Object _tmpFontCache;
         private bool _tmpFontChecked;
+        private string _tmpDiag = "";
 
+        // Resolution order: (1) any TMP_FontAsset in the asset database
+        // (LiberationSans preferred), (2) the well-known package / Essentials
+        // paths, (3) the TMP Settings asset's default font. Every stage writes
+        // to _tmpDiag so a failure message says exactly what was found.
         private UnityEngine.Object FindTmpFontAsset()
         {
             if (_tmpFontChecked) return _tmpFontCache;
             _tmpFontChecked = true;
             _tmpFontCache = null;
+            var diag = new System.Text.StringBuilder();
             var fontType = FindSdkType("TMPro.TMP_FontAsset");
-            if (fontType == null) return null;
-            UnityEngine.Object first = null;
-            var guids = AssetDatabase.FindAssets("t:" + fontType.Name);
-            for (int i = 0; i < guids.Length; i++)
+            diag.Append("fontType=").Append(fontType != null ? "found" : "MISSING");
+            if (fontType != null)
             {
-                var path = AssetDatabase.GUIDToAssetPath(guids[i]);
-                var asset = AssetDatabase.LoadAssetAtPath(path, fontType);
-                if (asset == null) continue;
-                if (first == null) first = asset;
-                if (asset.name.IndexOf("LiberationSans", StringComparison.OrdinalIgnoreCase) >= 0)
+                var guids = AssetDatabase.FindAssets("t:" + fontType.Name);
+                diag.Append(", fontAssets=").Append(guids.Length);
+                UnityEngine.Object first = null;
+                for (int i = 0; i < guids.Length; i++)
                 {
-                    _tmpFontCache = asset;
+                    var asset = AssetDatabase.LoadAssetAtPath(AssetDatabase.GUIDToAssetPath(guids[i]), fontType);
+                    if (asset == null) continue;
+                    if (first == null) first = asset;
+                    if (asset.name.IndexOf("LiberationSans", StringComparison.OrdinalIgnoreCase) >= 0)
+                    {
+                        _tmpFontCache = asset;
+                        _tmpDiag = diag.ToString();
+                        return _tmpFontCache;
+                    }
+                }
+                if (first != null)
+                {
+                    _tmpFontCache = first;
+                    _tmpDiag = diag.ToString();
                     return _tmpFontCache;
                 }
+                var knownPaths = new[]
+                {
+                    "Packages/com.unity.textmeshpro/TextMesh Pro/Resources/Fonts & Materials/LiberationSans SDF.asset",
+                    "Assets/TextMesh Pro/Resources/Fonts & Materials/LiberationSans SDF.asset",
+                };
+                for (int i = 0; i < knownPaths.Length; i++)
+                {
+                    var asset = AssetDatabase.LoadAssetAtPath(knownPaths[i], fontType);
+                    if (asset != null)
+                    {
+                        diag.Append(", knownPath[").Append(i).Append("]=hit");
+                        _tmpFontCache = asset;
+                        _tmpDiag = diag.ToString();
+                        return _tmpFontCache;
+                    }
+                }
+                diag.Append(", knownPath=miss");
+                var settingsType = FindSdkType("TMPro.TMP_Settings");
+                if (settingsType != null)
+                {
+                    var sguids = AssetDatabase.FindAssets("t:" + settingsType.Name);
+                    diag.Append(", settingsAssets=").Append(sguids.Length);
+                    for (int i = 0; i < sguids.Length; i++)
+                    {
+                        var settings = AssetDatabase.LoadAssetAtPath(AssetDatabase.GUIDToAssetPath(sguids[i]), settingsType);
+                        if (settings == null) continue;
+                        var df = GetProp(settings, "defaultFontAsset");
+                        if (df != null)
+                        {
+                            _tmpFontCache = df;
+                            _tmpDiag = diag.ToString();
+                            return _tmpFontCache;
+                        }
+                    }
+                }
             }
-            _tmpFontCache = first;
-            return _tmpFontCache;
+            _tmpDiag = diag.ToString();
+            return null;
         }
 
         private static bool SetProp(object target, string name, object value)
