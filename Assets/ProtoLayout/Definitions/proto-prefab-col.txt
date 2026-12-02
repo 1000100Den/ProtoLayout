@@ -1,0 +1,5 @@
+# prefab col= check: two instances of the same prefab, the second with col=off.
+# Replace BOTH path= values with the path of a prefab in your project that HAS
+# a collider (e.g. a prefab made from a plain Cube). Keep the two paths identical.
+prefab p1 at=2,0,3 path=Assets/ReplaceMe.prefab
+prefab p2 at=6,0,3 path=Assets/ReplaceMe.prefab col=off

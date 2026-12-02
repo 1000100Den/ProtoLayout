@@ -323,3 +323,27 @@ v1第1弾（2026-11-28）：変数＋式と相対配置 rel= を追加。v1第2�
 
 ## Play モードで表示を確認する場合の注意
 ClientSim（Play モード）は、Scene Descriptor の Spawns に有効なスポーンが1つも無いと開始できない（"Trying to get a Spawn Point but the Scene Descriptor doesn't have one" で停止する）。pedestal 単体の定義には spawn が含まれないため、表示確認には spawn を含む定義（例：`proto-pedestal-play.txt`）を使い、Generate の後に「Link Spawns to Scene Descriptor」を押し直してから Play すること。別の定義を Generate すると前回の生成物は消えるため、そのたびに Link の押し直しが必要（仕様 §15 の通り）。
+
+
+# prefab の col= 対応の検証手順
+
+prefab 行で col=off が効くようになったことの確認（従来は生成時に無視されていた）。
+
+## 前提
+Worlds SDK 入りの検証用プロジェクト。生成器ウィンドウが開けること。
+
+## 準備：Collider を持つプレハブを1つ用意する
+1. Hierarchy で右クリック > 3D Object > Cube で Cube を作る
+2. その Cube を Project ウィンドウの Assets 直下へドラッグしてプレハブ化する（名前は任意。例：ColTest.prefab）
+3. シーン側の Cube は削除してよい。プレハブのパス（例：`Assets/ColTest.prefab`）を控える
+
+## 手順
+1. GitHub の main から `Assets/ProtoLayout/Editor/ProtoLayoutGenerator.cs`（差し替え）と `Assets/ProtoLayout/Definitions/proto-prefab-col.txt`（新規）を取得し、プロジェクトの同じ場所へ置く。コンパイルが終わるまで待つ。エラーが出た場合は、その全文を共有する
+2. 回帰確認：`proto-room.txt` を Generate し、レポートが従来の期待値と完全一致することを確認する
+3. `proto-prefab-col.txt` を開き、2行の `path=Assets/ReplaceMe.prefab` を、手順「準備」で控えたプレハブのパスに書き換える（2行とも同じパスにする）
+4. `proto-prefab-col.txt` を Generate する（レポートの件数は選んだプレハブに依存するため、数値の照合はしない。Warnings はプレハブのピボット注意が2件出るのが正常）
+5. Hierarchy で p1 を選び、Inspector を確認する：元プレハブと同じ Collider（例：Box Collider）が付いていること
+6. Hierarchy で p2 を選び、子オブジェクトまで含めて確認する：**Collider が1つも無い**こと（p2 自身と、その子全て）
+
+## 合格範囲
+手順5・6。p2 に Collider が残っている場合は、残っていたオブジェクト名を共有する。不具合時は、期待値と実測値の対比（レポート全文）と、エラーがある場合はログ本文を共有する。

@@ -15,7 +15,7 @@ namespace ProtoLayout.Editor
     ///   cube   &lt;id&gt; at=x,y,z size=w,h,d [rotY=deg] [mat=name] [col=on|off]
     ///   cyl    &lt;id&gt; at=x,y,z r=radius h=height [rotY=deg] [mat=name] [col=on|off]
     ///   sphere &lt;id&gt; at=x,y,z r=radius [mat=name]
-    ///   prefab &lt;id&gt; path=Assets/.../X.prefab at=x,y,z [rotY=deg] [scale=s]
+    ///   prefab &lt;id&gt; path=Assets/.../X.prefab at=x,y,z [rotY=deg] [scale=s] [col=on|off]  (col=off removes ALL colliders in the instance; col=on keeps the prefab's own)
     ///   array  &lt;srcId&gt; step=x,y,z n=count [stepRotY=deg]        (additional copies: srcId_2 .. srcId_(n+1))
     ///   grid   &lt;srcId&gt; stepX=x,y,z nx=cols stepZ=x,y,z nz=rows [stepRotY=deg per column]  (copies: srcId_g&lt;col&gt;_&lt;row&gt;, 1-based; cell 1_1 is the source itself)
     ///   mirror &lt;srcId&gt; axis=x|z plane=f        (one mirrored copy: srcId_m; position and rotY are mirrored, geometry is not flipped)
@@ -1523,6 +1523,14 @@ namespace ProtoLayout.Editor
                     go.transform.rotation = rotation;
                     float s = GetFloat(d, "scale", 1f, errors);
                     if (Mathf.Abs(s - 1f) > 0.0001f) go.transform.localScale = go.transform.localScale * s;
+                    if (!colOn)
+                    {
+                        // col=off on a prefab removes every Collider in the
+                        // instance hierarchy (the prefab may carry colliders
+                        // on its children, not just the root). col=on keeps
+                        // the prefab's own colliders exactly as authored.
+                        foreach (var c in go.GetComponentsInChildren<Collider>(true)) DestroyImmediate(c);
+                    }
                     warnings.Add("prefab '" + d.Id + "': placed by its pivot at at=; if the prefab pivot is not at its base, adjust at.y.");
                     break;
                 }
